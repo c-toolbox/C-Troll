@@ -92,9 +92,19 @@ set(QtPluginFolders
   "tls"
 )
 
-# Has to be called from the same directory in which the target was created
+# Has to be called from the same directory in which the target was created. Additional
+# plugins can be passed after the target as pairs of the plugin and its folder
 function (copy_qt_plugins target)
-  foreach (plugin folder IN ZIP_LISTS QtPlugins QtPluginFolders)
+  set(plugins ${QtPlugins})
+  set(folders ${QtPluginFolders})
+  set(additional ${ARGN})
+  while (additional)
+    list(POP_FRONT additional plugin folder)
+    list(APPEND plugins ${plugin})
+    list(APPEND folders ${folder})
+  endwhile ()
+
+  foreach (plugin folder IN ZIP_LISTS plugins folders)
     add_custom_command(
       TARGET ${target} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory
@@ -108,6 +118,8 @@ function (copy_qt_plugins target)
 endfunction ()
 
 add_subdirectory(src)
+
+enable_testing()
 add_subdirectory(tests)
 
 
@@ -125,6 +137,8 @@ install(
   FILES_MATCHING
     PATTERN "*.dll"
     PATTERN "Qt6Svg*.dll" EXCLUDE
+    # Only used by the unit tests, which share the output directory with the applications
+    PATTERN "qoffscreen*.dll" EXCLUDE
 )
 
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/example" DESTINATION ".")

@@ -45,6 +45,20 @@
       "targets": [ "C-Troll", "Editor", "Starter", "Tray" ]
     }
   ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "windows-msvc",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    }
+  ],
   "packagePresets": [
     {
       "name": "deploy",

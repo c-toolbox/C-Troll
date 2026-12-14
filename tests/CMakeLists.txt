@@ -37,8 +37,72 @@
 set(RESOURCE_FILES "")
 qt_add_resources(RESOURCE_FILES ${CMAKE_SOURCE_DIR}/resources/resources.qrc)
 
+set(CTROLL_FILES
+  clusterconnectionhandler.cpp
+  clusterconnectionhandler.h
+  clusterwidget.cpp
+  clusterwidget.h
+  color.cpp
+  color.h
+  configuration.cpp
+  configuration.h
+  database.cpp
+  database.h
+  favoriteswidget.cpp
+  favoriteswidget.h
+  logwidget.cpp
+  logwidget.h
+  mainwindow.cpp
+  mainwindow.h
+  process.cpp
+  process.h
+  processwidget.cpp
+  processwidget.h
+  programwidget.cpp
+  programwidget.h
+  restconnectionhandler.cpp
+  restconnectionhandler.h
+  settingswidget.cpp
+  settingswidget.h
+)
+list(TRANSFORM CTROLL_FILES PREPEND "${PROJECT_SOURCE_DIR}/src/ctroll/")
+
+set(TRAY_FILES
+  centralwidget.cpp
+  centralwidget.h
+  configuration.cpp
+  configuration.h
+  mainwindow.cpp
+  mainwindow.h
+  processhandler.cpp
+  processhandler.h
+  sockethandler.cpp
+  sockethandler.h
+)
+list(TRANSFORM TRAY_FILES PREPEND "${PROJECT_SOURCE_DIR}/src/tray/")
+
+set(MOC_FILES "")
+qt_wrap_cpp(MOC_FILES
+  ${PROJECT_SOURCE_DIR}/src/ctroll/clusterconnectionhandler.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/clusterwidget.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/favoriteswidget.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/mainwindow.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/processwidget.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/programwidget.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/restconnectionhandler.h
+  ${PROJECT_SOURCE_DIR}/src/ctroll/settingswidget.h
+  ${PROJECT_SOURCE_DIR}/src/tray/centralwidget.h
+  ${PROJECT_SOURCE_DIR}/src/tray/mainwindow.h
+  ${PROJECT_SOURCE_DIR}/src/tray/processhandler.h
+  ${PROJECT_SOURCE_DIR}/src/tray/sockethandler.h
+)
+
 add_executable(UnitTest
+  main.cpp
   ${RESOURCE_FILES}
+  ${CTROLL_FILES}
+  ${TRAY_FILES}
+  ${MOC_FILES}
 
   # Configurations
   test_addressallowlist.cpp
@@ -64,6 +128,33 @@ add_executable(UnitTest
   test_startcommandmessage.cpp
   test_trayconnectedmessage.cpp
   test_traystatusmessage.cpp
+
+  # Test infrastructure
+  test_testhelper.cpp
 )
-target_link_libraries(UnitTest PUBLIC common Catch2::Catch2WithMain)
-target_compile_definitions(UnitTest PRIVATE EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/example")
+# The headers of the applications are included with the name of their folder, such as
+# "ctroll/database.h", as both applications have headers with the same names
+target_include_directories(UnitTest PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(
+  UnitTest
+  PRIVATE common Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Catch2::Catch2
+)
+target_compile_definitions(UnitTest PRIVATE
+  EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/example"
+  TEST_HELPER="$<TARGET_FILE:TestHelper>"
+)
+qt_disable_unicode_defines(UnitTest)
+
+# The tests run on the offscreen platform so that they don't need a desktop to show the
+# user interface on
+copy_qt_plugins(UnitTest Qt6::QOffscreenIntegrationPlugin "platforms")
+
+# A small program with a predictable behavior that the tests can start as a process
+add_executable(TestHelper helper/testhelper.cpp)
+target_link_libraries(TestHelper PRIVATE project_options)
+add_dependencies(UnitTest TestHelper)
+
+# Every test case is registered as a separate test with CTest. The list of test cases is
+# determined when the tests are run, rather than after every build
+include(Catch)
+catch_discover_tests(UnitTest DISCOVERY_MODE PRE_TEST)

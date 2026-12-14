@@ -32,9 +32,20 @@
  *                                                                                       *
  ****************************************************************************************/
 
-#include "catch2/catch_session.hpp"
+#include <QApplication>
+#include <catch2/catch_session.hpp>
 
 int main(int argc, char** argv) {
-    int result = Catch::Session().run(argc, argv);
-    return result;
+    // Unless a different platform is requested, the widgets are created offscreen, so
+    // that the tests can also run on machines that don't have a desktop
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+
+    // Some of the tested classes use sockets or processes, which require a Qt application
+    // object to exist for their events to be processed. Widgets also need it to be a
+    // QApplication
+    QApplication app(argc, argv);
+
+    return Catch::Session().run(argc, argv);
 }

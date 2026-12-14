@@ -64,8 +64,6 @@ set(SOURCE_FILES
   settingswidget.cpp
 )
 
-find_package(Qt6 COMPONENTS Core Gui Network Widgets REQUIRED)
-
 set(MOC_FILES "")
 qt_wrap_cpp(
   MOC_FILES
