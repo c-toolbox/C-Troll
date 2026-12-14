@@ -35,11 +35,13 @@
 #include "processhandler.h"
 
 #include <QMetaEnum>
+#include <QTimer>
 #include "logging.h"
 #include "messages.h"
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <utility>
 
 namespace {
     common::ProcessStatusMessage::Status toTrayStatus(QProcess::ProcessError error) {
@@ -75,7 +77,9 @@ namespace {
 
 namespace tray {
 
-ProcessHandler::ProcessHandler() {
+ProcessHandler::ProcessHandler(std::chrono::milliseconds terminateTimeout)
+    : _terminateTimeout(terminateTimeout)
+{
     Debug("Creating process handler");
 }
 
@@ -118,66 +122,30 @@ void ProcessHandler::handleSocketMessage(const nlohmann::json& message,
             common::StartCommandMessage command = message;
             Log(std::format("Received [{}]: {}", peer, message.dump()));
 
-            // Check if the identifier of traycommand already is tied to a process
-            // We don't allow the same id for multiple processes
-            const auto p = processIt(command.id);
-            if (p == _processes.end()) {
-                // Not Found, create and run a process with it
-                Debug("Creating new process for command");
-                createAndRunProcessFromCommandMessage(command);
+            // The ids are unique, so a process with the same id can only exist if the
+            // same command was received twice, in which case the process is already
+            // running and the second command is ignored
+            if (processIt(command.id) != _processes.end()) {
+                Log(std::format(
+                    "Ignoring command to start process {} as it already exists",
+                    command.id
+                ));
             }
             else {
-                // Found
-                // @TODO When would this be executed? We shouldn't be able to start a
-                // process twice with the same id?
-                Debug("Starting existing process for command");
-                executeProcessWithCommandMessage(p->second.process, command);
+                Debug("Creating new process for command");
+                createAndRunProcessFromCommandMessage(command);
             }
         }
         else if (common::isValidMessage<common::ExitCommandMessage>(message)) {
             common::ExitCommandMessage command = message;
             Log(std::format("Received [{}]: {}", peer, message.dump()));
 
-            // Check if the identifier of tray command already is tied to a process
-            // We don't allow the same id for multiple processes
-            const auto p = processIt(command.id);
-            if (p == _processes.end()) {
-                // @TODO This should probably send a different message to inform the
-                // controller about this fact. It should not be possible to send a request
-                // to exit an application that is already running
-                Debug("Process was not found");
-                handlerErrorOccurred(QProcess::ProcessError::FailedToStart);
-            }
-            else {
-                // Found
-                Debug("Terminating existing process");
-                common::ProcessStatusMessage returnMsg;
-                // @TODO How does the terminate behave when the program is hanging? There
-                // seems to be a problem that a program is not correctly terminated in
-                // those cases
-                p->second.process->terminate();
-                returnMsg.status = common::ProcessStatusMessage::Status::NormalExit;
-                returnMsg.processId = p->second.processId;
-                emit sendSocketMessage(returnMsg);
-
-                // Remove this process from the list as we consider it finished
-                const ProcessInfo info = removeProcess(p);
-                emit closedProcess(info);
-            }
+            exitProcess(command.id);
         }
         else if (common::isValidMessage<common::KillAllMessage>(message)) {
             Log(std::format("Received [{}]: {}", peer, message.dump()));
 
-            for (std::pair<const int, ProcessInfo>& it : _processes) {
-                ProcessInfo& p = it.second;
-                Log(std::format("Killing process {}", p.processId));
-
-                p.wasUserTerminated = true;
-                p.process->kill();
-                p.process->close();
-                p.process->deleteLater();
-            }
-            _processes.clear();
+            killAllProcesses();
         }
         else if (common::isValidMessage<common::KillTrayMessage>(message)) {
             Log(std::format("Received [{}]: {}", peer, message.dump()));
@@ -253,6 +221,8 @@ void ProcessHandler::handleStarted() {
         msg.processId = p->second.processId;
         msg.status = common::ProcessStatusMessage::Status::Running;
         emit sendSocketMessage(msg);
+
+        emit startedProcess(p->second);
     }
 }
 
@@ -282,8 +252,12 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
         msg.status = toTrayStatus(exitStatus);
     }
 
+    // Only a crashed process is restarted. A process that was ended by the user is also
+    // reported as crashed, as it was killed, but the user wanted it to stop
     const bool shouldRestart =
-        p->second.shouldAutoRestart && exitStatus == QProcess::CrashExit;
+        p->second.shouldAutoRestart &&
+        !p->second.wasUserTerminated &&
+        exitStatus == QProcess::CrashExit;
     if (!shouldRestart) {
         // Inform C-Troll about the death of the process
         emit sendSocketMessage(msg);
@@ -293,8 +267,8 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
     const ProcessInfo info = removeProcess(p);
     emit closedProcess(info);
 
-    // Restart the process
-    if (info.shouldAutoRestart && exitStatus == QProcess::NormalExit) {
+    if (shouldRestart) {
+        Log(std::format("Restarting crashed process {}", info.processId));
         createAndRunProcessFromCommandMessage(info.startMessage);
     }
 }
@@ -337,60 +311,6 @@ void ProcessHandler::handleReadyReadStandardOutput() {
     }
 }
 
-void ProcessHandler::executeProcessWithCommandMessage(QProcess* process,
-                                               const common::StartCommandMessage& command)
-{
-    Debug("Executing process");
-
-    // Send out the TrayProcessStatus with the status "Started"
-    common::ProcessStatusMessage msg;
-    msg.processId = command.id;
-    msg.status = common::ProcessStatusMessage::Status::Starting;
-    emit sendSocketMessage(msg);
-
-    // The pre-start script has to finish on this node before the actual process is
-    // started. Other nodes are unaffected as each Tray only waits for its own script
-    if (!command.preStart.empty()) {
-        Log(std::format("Starting pre-start script '{}'", command.preStart));
-        QProcess preStart;
-        preStart.startCommand(QString::fromStdString(command.preStart));
-        preStart.waitForFinished(-1);
-        Log(std::format(
-            "Pre-start script finished with exit code {}", preStart.exitCode()
-        ));
-    }
-
-    if (!command.workingDirectory.empty()) {
-        process->setWorkingDirectory(QString::fromStdString(command.workingDirectory));
-    }
-    else {
-        std::filesystem::path executablePath = std::filesystem::path(command.executable);
-        std::string workingDirectory = executablePath.parent_path().string();
-        process->setWorkingDirectory(QString::fromStdString(workingDirectory));
-    }
-
-    if (command.commandlineParameters.empty()) {
-        std::string cmd = std::format("\"{}\"", command.executable);
-        process->startCommand(QString::fromStdString(cmd));
-    }
-    else {
-        std::string cmd = std::format(
-            "\"{}\" {}", command.executable, command.commandlineParameters
-        );
-        process->startCommand(QString::fromStdString(cmd));
-    }
-
-    // If the executable does not exist, the process might still be in the NotRunning
-    // state. It also will have already triggered the `errorOccurred` message by that time
-    Debug(std::format("State: {}", static_cast<int>(process->state())));
-    if (process->state() != QProcess::ProcessState::NotRunning) {
-        process->waitForStarted();
-        const auto p = processIt(process);
-        assert(p != _processes.end());
-        emit startedProcess(p->second);
-    }
-}
-
 void ProcessHandler::createAndRunProcessFromCommandMessage(
                                                    const common::StartCommandMessage& cmd)
 {
@@ -400,10 +320,7 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
 
     // Connect all process signals for logging feedback to core
     connect(proc, &QProcess::errorOccurred, this, &ProcessHandler::handlerErrorOccurred);
-    connect(
-        proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-        this, &ProcessHandler::handleFinished
-    );
+    connect(proc, &QProcess::finished, this, &ProcessHandler::handleFinished);
 
     if (cmd.forwardStdOutStdErr) {
         // Only forward the standard out and standard error pipes if the core wanted to
@@ -438,8 +355,166 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
     };
     _processes[info.processId] = info;
 
-    // Run the process with the command
-    executeProcessWithCommandMessage(proc, cmd);
+    // Send out the TrayProcessStatus with the status "Starting"
+    common::ProcessStatusMessage msg;
+    msg.processId = cmd.id;
+    msg.status = common::ProcessStatusMessage::Status::Starting;
+    emit sendSocketMessage(msg);
+
+    if (cmd.preStart.empty()) {
+        startProgram(cmd.id);
+        return;
+    }
+
+    // The pre-start script has to finish on this node before the actual process is
+    // started. Other nodes are unaffected as each Tray only waits for its own script. The
+    // script runs asynchronously, so that the Tray can still handle messages while it is
+    // running, for example a request to stop the process
+    Log(std::format("Starting pre-start script '{}'", cmd.preStart));
+    QProcess* preStart = new QProcess(this);
+    _processes[cmd.id].preStartProcess = preStart;
+
+    // Nobody reads the output of the script, so it is discarded rather than collected
+    preStart->setStandardOutputFile(QProcess::nullDevice());
+    preStart->setStandardErrorFile(QProcess::nullDevice());
+
+    const int id = cmd.id;
+    connect(
+        preStart, &QProcess::finished,
+        this, [this, id](int exitCode, QProcess::ExitStatus) {
+            Log(std::format("Pre-start script finished with exit code {}", exitCode));
+            finishPreStart(id);
+        }
+    );
+    connect(
+        preStart, &QProcess::errorOccurred,
+        this, [this, id](QProcess::ProcessError error) {
+            // A script that fails to start is the only error that is not followed by
+            // the `finished` signal. Like any other failing script, it doesn't prevent
+            // the process from being started
+            if (error == QProcess::ProcessError::FailedToStart) {
+                Log("Pre-start script failed to start");
+                finishPreStart(id);
+            }
+        }
+    );
+    preStart->startCommand(QString::fromStdString(cmd.preStart));
+}
+
+void ProcessHandler::finishPreStart(int id) {
+    const auto it = _processes.find(id);
+    if (it == _processes.end() || !it->second.preStartProcess) {
+        // The process was stopped while the pre-start script was running
+        return;
+    }
+
+    QProcess* preStart = std::exchange(it->second.preStartProcess, nullptr);
+    preStart->disconnect(this);
+    preStart->deleteLater();
+
+    startProgram(id);
+}
+
+void ProcessHandler::startProgram(int id) {
+    Debug("Executing process");
+
+    const auto it = _processes.find(id);
+    if (it == _processes.end()) {
+        return;
+    }
+    QProcess* process = it->second.process;
+    const common::StartCommandMessage command = it->second.startMessage;
+
+    if (!command.workingDirectory.empty()) {
+        process->setWorkingDirectory(QString::fromStdString(command.workingDirectory));
+    }
+    else {
+        std::filesystem::path executablePath = std::filesystem::path(command.executable);
+        std::string workingDirectory = executablePath.parent_path().string();
+        process->setWorkingDirectory(QString::fromStdString(workingDirectory));
+    }
+
+    // If the executable does not exist, the `errorOccurred` signal is emitted before
+    // `startCommand` returns, which removes the process. Otherwise, the `started` signal
+    // follows once the process is running
+    if (command.commandlineParameters.empty()) {
+        std::string cmd = std::format("\"{}\"", command.executable);
+        process->startCommand(QString::fromStdString(cmd));
+    }
+    else {
+        std::string cmd = std::format(
+            "\"{}\" {}", command.executable, command.commandlineParameters
+        );
+        process->startCommand(QString::fromStdString(cmd));
+    }
+}
+
+void ProcessHandler::exitProcess(int id) {
+    const auto it = _processes.find(id);
+    if (it == _processes.end()) {
+        // The process might have ended on its own while the request was on its way.
+        // Either way it is not running, which is what C-Troll has to know
+        Log(std::format("Received request to exit unknown process {}", id));
+        common::ProcessStatusMessage msg;
+        msg.processId = id;
+        msg.status = common::ProcessStatusMessage::Status::NormalExit;
+        emit sendSocketMessage(msg);
+        return;
+    }
+
+    ProcessInfo& info = it->second;
+    info.wasUserTerminated = true;
+
+    if (info.preStartProcess || info.process->state() == QProcess::NotRunning) {
+        // The process has not been started yet, so there is nothing to wait for
+        Debug("Removing process that was not started yet");
+        removeUserTerminatedProcess(it);
+        return;
+    }
+
+    // On Windows, `terminate` asks the windows of the process to close, which console
+    // applications and hanging processes ignore. Those are killed after the timeout. If
+    // the process ends before that, the QProcess is deleted, which also stops the timer.
+    // The status of the process is sent once it has ended (see `handleFinished`)
+    Debug("Terminating existing process");
+    QProcess* process = info.process;
+    process->terminate();
+    QTimer::singleShot(
+        _terminateTimeout,
+        process,
+        [process, id]() {
+            if (process->state() != QProcess::NotRunning) {
+                Log(std::format("Killing process {} as it did not exit in time", id));
+                process->kill();
+            }
+        }
+    );
+}
+
+void ProcessHandler::killAllProcesses() {
+    // Removing a process invalidates the iterator, so we always remove the first one
+    while (!_processes.empty()) {
+        const auto it = _processes.begin();
+        Log(std::format("Killing process {}", it->second.processId));
+
+        it->second.wasUserTerminated = true;
+        if (it->second.process->state() != QProcess::NotRunning) {
+            it->second.process->kill();
+        }
+        removeUserTerminatedProcess(it);
+    }
+}
+
+void ProcessHandler::removeUserTerminatedProcess(
+                                           std::map<int, ProcessInfo>::const_iterator it)
+{
+    common::ProcessStatusMessage msg;
+    msg.processId = it->second.processId;
+    msg.status = common::ProcessStatusMessage::Status::NormalExit;
+    emit sendSocketMessage(msg);
+
+    const ProcessInfo info = removeProcess(it);
+    emit closedProcess(info);
 }
 
 std::map<int, ProcessHandler::ProcessInfo>::const_iterator ProcessHandler::processIt(
@@ -465,6 +540,13 @@ ProcessHandler::ProcessInfo ProcessHandler::removeProcess(
 {
     ProcessInfo info = it->second;
     _processes.erase(it);
+
+    if (info.preStartProcess) {
+        info.preStartProcess->disconnect(this);
+        info.preStartProcess->kill();
+        info.preStartProcess->deleteLater();
+        info.preStartProcess = nullptr;
+    }
 
     if (info.process) {
         info.process->disconnect(this);

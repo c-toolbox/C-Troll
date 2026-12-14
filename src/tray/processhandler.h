@@ -40,6 +40,7 @@
 #include "messages.h"
 #include <QProcess>
 #include <nlohmann/json.hpp>
+#include <chrono>
 #include <map>
 #include <string>
 
@@ -51,6 +52,10 @@ public:
     struct ProcessInfo {
         int processId = -1;
         QProcess* process = nullptr;
+
+        // The pre-start script of the process while it is running. The process itself is
+        // only started after this script has finished
+        QProcess* preStartProcess = nullptr;
 
         std::string executable;
 
@@ -73,7 +78,12 @@ public:
         bool wasUserTerminated = false;
     };
 
-    ProcessHandler();
+    /**
+     * Creates a new handler for processes. If a process is asked to exit, it is killed if
+     * it is still running after the \p terminateTimeout has passed
+     */
+    explicit ProcessHandler(
+        std::chrono::milliseconds terminateTimeout = std::chrono::seconds(5));
     ~ProcessHandler();
 
 public slots:
@@ -95,14 +105,28 @@ private slots:
     void handleStarted();
 
 private:
-    void executeProcessWithCommandMessage(QProcess* process,
-        const common::StartCommandMessage& command);
-
     void createAndRunProcessFromCommandMessage(
         const common::StartCommandMessage& command);
 
-    // Removes the process from the list, destroys the owned QProcess and returns a copy
-    // of the removed information
+    // Called when the pre-start script of the process with the provided id has finished
+    // or failed to start
+    void finishPreStart(int id);
+
+    // Starts the program of the process with the provided id
+    void startProgram(int id);
+
+    // Asks the process with the provided id to exit and kills it if it doesn't exit in
+    // time
+    void exitProcess(int id);
+
+    // Kills all processes and informs C-Troll about it
+    void killAllProcesses();
+
+    // Informs C-Troll that the process was ended at the request of the user and removes it
+    void removeUserTerminatedProcess(std::map<int, ProcessInfo>::const_iterator it);
+
+    // Removes the process from the list, destroys the owned QProcess and the pre-start
+    // script, if there is one, and returns a copy of the removed information
     ProcessInfo removeProcess(std::map<int, ProcessInfo>::const_iterator it);
 
     std::map<int, ProcessInfo>::const_iterator processIt(QProcess* process) const;
@@ -113,6 +137,8 @@ private:
     std::map<int, ProcessInfo> _processes;
 
     std::size_t _controllerDataHash = 0;
+
+    const std::chrono::milliseconds _terminateTimeout;
 };
 
 } // namespace tray

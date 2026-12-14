@@ -184,9 +184,9 @@ inline void Log(std::string category, std::string message) {
 }
 
 inline void Debug(std::string category, std::string message) {
-    if (common::Log::ref()->shouldLogDebugMessage()) {
-        common::Log::logDebugMessage(std::move(category), std::move(message));
-    }
+    // This function checks whether debug messages should be logged and ignores them if the
+    // Log has not been initialized yet, for example in the unit tests
+    common::Log::logDebugMessage(std::move(category), std::move(message));
 }
 
 #endif // __COMMON__LOGGING_H__

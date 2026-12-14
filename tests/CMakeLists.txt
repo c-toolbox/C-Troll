@@ -129,6 +129,9 @@ add_executable(UnitTest
   test_trayconnectedmessage.cpp
   test_traystatusmessage.cpp
 
+  # Tray
+  test_processhandler.cpp
+
   # Test infrastructure
   test_testhelper.cpp
 )
