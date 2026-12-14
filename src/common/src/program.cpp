@@ -36,8 +36,12 @@
 
 #include "jsonload.h"
 #include "logging.h"
+#include "luaload.h"
 #include "version.h"
 #include <assert.h>
+#include <format>
+#include <iterator>
+#include <stdexcept>
 #include <string_view>
 
 namespace {
@@ -248,13 +252,125 @@ void to_json(nlohmann::json& j, const Program& p) {
     }
 }
 
+namespace {
+    constexpr std::string_view ExtensionJson = ".json";
+    constexpr std::string_view ExtensionLua = ".lua";
+
+    Program programFromJson(const nlohmann::json& j,
+                    const std::optional<nlohmann::json_schema::json_validator>& validator)
+    {
+        if (validator.has_value()) {
+            validation::ErrorHandler err;
+            validator->validate(j, err);
+            if (err) {
+                throw validation::JsonError(std::move(err));
+            }
+        }
+
+        try {
+            return j.get<Program>();
+        }
+        catch (const nlohmann::json::exception& e) {
+            // Turn the JSON library's errors into the same type of error that all other
+            // loading problems have
+            throw std::runtime_error(e.what());
+        }
+    }
+
+    std::vector<Program> loadProgramsFromLua(const std::filesystem::path& file,
+                    const std::optional<nlohmann::json_schema::json_validator>& validator)
+    {
+        const nlohmann::json res = common::runLuaScript(file);
+
+        if (res.is_object()) {
+            // The script returned a single program
+            return { programFromJson(res, validator) };
+        }
+
+        // Otherwise, the script returned a list of programs
+        assert(res.is_array());
+        std::vector<Program> programs;
+        programs.reserve(res.size());
+        for (std::size_t i = 0; i < res.size(); i++) {
+            const nlohmann::json& entry = res[i];
+            try {
+                programs.push_back(programFromJson(entry, validator));
+            }
+            catch (const std::runtime_error& e) {
+                // Mention which of the programs is the faulty one. The scripts use Lua's
+                // 1-based indexing, so we do the same here
+                std::string name;
+                if (auto it = entry.find(KeyName);
+                    entry.is_object() && it != entry.end() && it->is_string())
+                {
+                    name = std::format(" ('{}')", it->get<std::string>());
+                }
+                throw std::runtime_error(std::format(
+                    "Program #{}{}: {}", i + 1, name, e.what()
+                ));
+            }
+        }
+        return programs;
+    }
+} // namespace
+
+bool isProgramFile(const std::filesystem::path& file) {
+    const std::filesystem::path extension = file.extension();
+    return extension == ExtensionJson || extension == ExtensionLua;
+}
+
+std::vector<Program> loadProgramsFromFile(const std::filesystem::path& file,
+                    const std::optional<nlohmann::json_schema::json_validator>& validator)
+{
+    const std::filesystem::path extension = file.extension();
+    if (extension == ExtensionJson) {
+        return { common::loadFromJson<Program>(file.string(), validator) };
+    }
+    else if (extension == ExtensionLua) {
+        return loadProgramsFromLua(file, validator);
+    }
+    else {
+        throw std::runtime_error(std::format(
+            "Unsupported file type '{}'. Programs can only be loaded from '{}' or '{}' "
+            "files", extension.string(), ExtensionJson, ExtensionLua
+        ));
+    }
+}
+
 std::pair<std::vector<Program>, bool> loadProgramsFromDirectory(
                                                                std::string_view directory)
 {
-    std::pair<std::vector<Program>, bool> res = common::loadJsonFromDirectory<Program>(
-        directory,
-        validation::loadValidator(":/schema/config/program.schema.json")
-    );
+    namespace fs = std::filesystem;
+    if (!fs::is_directory(directory)) {
+        throw std::runtime_error(std::format("Could not find directory '{}'", directory));
+    }
+
+    const std::optional<nlohmann::json_schema::json_validator> validator =
+        validation::loadValidator(":/schema/config/program.schema.json");
+
+    std::pair<std::vector<Program>, bool> res = { {}, true };
+    for (const fs::directory_entry& p : fs::recursive_directory_iterator(directory)) {
+        if (!p.is_regular_file() || !isProgramFile(p.path())) {
+            continue;
+        }
+
+        const std::string file = p.path().string();
+        ::Log("Status", std::format("Loading file '{}'", file));
+        try {
+            std::vector<Program> programs = loadProgramsFromFile(p.path(), validator);
+            res.first.insert(
+                res.first.end(),
+                std::make_move_iterator(programs.begin()),
+                std::make_move_iterator(programs.end())
+            );
+        }
+        catch (const std::exception& e) {
+            // We catch all exceptions here as a JSON file with a syntax error raises an
+            // exception that is not derived from std::runtime_error
+            ::Log("Error", std::format("Failed to load file '{}': {}", file, e.what()));
+            res.second = false;
+        }
+    }
 
     // Inject the unique identifiers into the nodes
     int programId = 0;

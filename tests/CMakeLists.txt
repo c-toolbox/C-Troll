@@ -32,7 +32,14 @@
 #                                                                                        #
 ##########################################################################################
 
+# The resources contain the JSON schemas that the loaded configuration files are checked
+# against
+set(RESOURCE_FILES "")
+qt_add_resources(RESOURCE_FILES ${CMAKE_SOURCE_DIR}/resources/resources.qrc)
+
 add_executable(UnitTest
+  ${RESOURCE_FILES}
+
   # Configurations
   test_addressallowlist.cpp
   test_cluster.cpp
@@ -41,6 +48,7 @@ add_executable(UnitTest
   test_node_examples.cpp
   test_program.cpp
   test_program_examples.cpp
+  test_program_lua.cpp
 
   # Messages
   test_erroroccurredmessage.cpp
@@ -58,3 +66,4 @@ add_executable(UnitTest
   test_traystatusmessage.cpp
 )
 target_link_libraries(UnitTest PUBLIC common Catch2::Catch2WithMain)
+target_compile_definitions(UnitTest PRIVATE EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/example")

@@ -54,6 +54,7 @@ set(HEADER_FILES
   include/jsonvalidation.h
   include/logconfiguration.h
   include/logging.h
+  include/luaload.h
   include/messages.h
   include/node.h
   include/commandlineparsing.h
@@ -84,6 +85,7 @@ set(SOURCE_FILES
   src/jsonvalidation.cpp
   src/logconfiguration.cpp
   src/logging.cpp
+  src/luaload.cpp
   src/node.cpp
   src/commandlineparsing.cpp
   src/program.cpp
@@ -114,4 +116,9 @@ target_link_libraries(
     Qt::Widgets
     Qt::Network
 )
+
+# Lua is only used inside the implementation files, so it does not need to be visible to
+# the libraries and applications that use `common`
+target_include_directories(common PRIVATE ${LUA_INCLUDE_DIR})
+target_link_libraries(common PRIVATE ${LUA_LIBRARIES})
 qt_disable_unicode_defines(common)

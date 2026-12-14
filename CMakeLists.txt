@@ -49,6 +49,7 @@ find_package(Qt6 COMPONENTS Core Gui Network Widgets REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(nlohmann_json_schema_validator CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)
+find_package(Lua REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
 
 # Generate compile_commands.json to make it easier to work with clang based tools

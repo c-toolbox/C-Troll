@@ -38,15 +38,19 @@
 #include "nodedialog.h"
 #include "programdialog.h"
 #include "version.h"
+#include <QDesktopServices>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QGridLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
 #include <QTreeView>
+#include <QUrl>
 #include <QWidget>
 #include <filesystem>
 #include <functional>
@@ -227,5 +231,21 @@ void MainWindow::editCluster(std::string path) {
 }
 
 void MainWindow::editProgram(std::string path) {
+    if (std::filesystem::path(path).extension() == ".lua") {
+        // Lua scripts are code and can't be represented by the program dialog, so we open
+        // them in whichever application the user has chosen for Lua files instead
+        const QString file = QString::fromStdString(path);
+        const bool success = QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+        if (!success) {
+            const QString text = QString(
+                "Lua scripts can't be edited in the Editor and there is no application "
+                "registered to open them. Please open the file '%1' in a text editor "
+                "instead"
+            ).arg(QDir::toNativeSeparators(file));
+            QMessageBox::warning(this, "Could not open Lua script", text);
+        }
+        return;
+    }
+
     ProgramDialog(this, std::move(path), _clusterPath, _nodePath).exec();
 }

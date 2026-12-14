@@ -38,7 +38,9 @@
 #include "cluster.h"
 #include "typedid.h"
 #include <nlohmann/json.hpp>
+#include <nlohmann/json-schema.hpp>
 #include <chrono>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -138,6 +140,40 @@ struct Program {
     std::vector<Favorite> favorites;
 };
 
+/**
+ * Returns whether \p file has the extension of a file that describes Programs, which are
+ * JSON files (`.json`) and Lua scripts (`.lua`).
+ */
+bool isProgramFile(const std::filesystem::path& file);
+
+/**
+ * Loads all Programs that are described in \p file. A JSON file (`.json`) describes a
+ * single Program. A Lua script (`.lua`) is executed and returns either a single table
+ * that describes one Program, or a list of such tables. The tables use the same keys as
+ * the JSON files. Every Program is checked against the \p validator, if one is provided.
+ * If any of the Programs in \p file is invalid, none of them are loaded.
+ *
+ * The returned Programs do not have their identifiers set yet.
+ *
+ * \param file The path to the JSON file or Lua script
+ * \param validator The validator that every Program description is checked against
+ * \return The Programs described in \p file
+ *
+ * \throw std::runtime_error If the file cannot be loaded or any Program is invalid
+ */
+std::vector<Program> loadProgramsFromFile(const std::filesystem::path& file,
+    const std::optional<nlohmann::json_schema::json_validator>& validator = std::nullopt);
+
+/**
+ * Loads all Programs from the JSON files and Lua scripts in \p directory and all of its
+ * subdirectories and assigns them unique identifiers. Files that fail to load are skipped
+ * and their errors are logged.
+ *
+ * \param directory The directory that contains the Program files
+ * \return The loaded Programs and whether all of the files were loaded successfully
+ *
+ * \throw std::runtime_error If \p directory does not exist
+ */
 std::pair<std::vector<Program>, bool> loadProgramsFromDirectory(
     std::string_view directory);
 

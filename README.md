@@ -41,3 +41,18 @@ The `example` folder contains a full working example including nodes, clusters, 
   1. Using the _Editor_ create "Node" configuration files for each of the clients that have the _Tray_ installed
   1. Using the _Editor_ create a "Cluster" configuration file
   1. Using the _Editor_ create as many "Program" configuration files as needed
+
+## Lua scripts for programs
+In addition to JSON files, programs can also be described by Lua scripts (files with the `.lua` extension) in the same folder.  This is useful when many programs follow the same pattern, for example one program for each installed version of an application.  _C-Troll_ executes every script when it starts and treats the programs that a script creates exactly like the programs from JSON files.  See `example/applications/generated.lua` for an example.
+
+  - A script returns either a single table that describes one program, or a list of such tables.  The tables use the same keys as the JSON files
+  - Scripts have access to the full Lua standard library, for example to read environment variables or files
+  - Scripts can also use these functions, which the Lua standard library does not provide.  All paths and names are UTF-8 strings, and relative paths are relative to the working directory of _C-Troll_
+    - `ctroll.directories(path)` returns a sorted list of the names of all subfolders of `path`, or `nil` and an error message if `path` can't be read
+    - `ctroll.files(path)` returns a sorted list of the names of all files in `path`, or `nil` and an error message if `path` can't be read
+    - `ctroll.exists(path)` returns whether a file or folder exists at `path`
+  - An empty table (`{}`) is treated as an empty list
+  - Every `.lua` file in the folder is executed as a program script, so shared helper code has to be stored in a different folder
+  - _C-Troll_ only notices changes to the scripts themselves, not to other files that a script reads
+  - The _Editor_ does not edit Lua scripts.  Double-clicking a script opens it in the application that is registered for `.lua` files instead
+  - Every program needs a unique name.  If several programs use the same name, only the first one is loaded

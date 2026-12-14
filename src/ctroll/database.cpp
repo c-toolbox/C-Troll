@@ -35,6 +35,7 @@
 #include "database.h"
 
 #include <jsonvalidation.h>
+#include <logging.h>
 #include <QObject>
 #include <random>
 
@@ -416,6 +417,31 @@ bool loadData(std::string_view programPath, std::string_view clusterPath,
     }
     catch (const std::runtime_error&) {
         loadingSucceeded = false;
+    }
+
+    // Programs are looked up by their name, so the names have to be unique. Lua scripts
+    // can create many programs at once, so it's easy to accidentally reuse a name there
+    {
+        std::set<std::string> names;
+        std::vector<Program> uniquePrograms;
+        uniquePrograms.reserve(programs.size());
+        for (Program& program : programs) {
+            const bool isNew = names.insert(program.name).second;
+            if (isNew) {
+                uniquePrograms.push_back(std::move(program));
+            }
+            else {
+                ::Log(
+                    "Error",
+                    std::format(
+                        "Duplicate program name '{}' found. Only the first program with "
+                        "this name is used", program.name
+                    )
+                );
+                loadingSucceeded = false;
+            }
+        }
+        programs = std::move(uniquePrograms);
     }
 
     for (Program& program : programs) {

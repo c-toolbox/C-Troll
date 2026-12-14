@@ -9,6 +9,7 @@
     "catch2",
     "cpp-httplib",
     "json-schema-validator",
+    "lua",
     "nlohmann-json",
     {
       "name": "qtbase",

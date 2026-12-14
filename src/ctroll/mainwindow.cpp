@@ -438,7 +438,7 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     auto watchAllFilesInFolder = [this](std::string path) {
         QDirIterator it(
             QString::fromStdString(path),
-            QStringList() << "*.json",
+            QStringList() << "*.json" << "*.lua",
             QDir::Files,
             QDirIterator::Subdirectories
         );
