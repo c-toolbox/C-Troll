@@ -37,6 +37,7 @@
 #include "jsonload.h"
 #include "logging.h"
 #include "version.h"
+#include <algorithm>
 #include <assert.h>
 #include <filesystem>
 #include <set>
@@ -79,14 +80,8 @@ std::pair<std::vector<Node>, bool> loadNodesFromDirectory(std::string_view direc
     std::vector<Node> nodes = res.first;
 
     // Check for duplicates
-    std::sort(
-        nodes.begin(), nodes.end(),
-        [](const Node& lhs, const Node& rhs) { return lhs.name < rhs.name; }
-    );
-    const auto it = std::adjacent_find(
-        nodes.begin(), nodes.end(),
-        [](const Node& lhs, const Node& rhs) { return lhs.name == rhs.name; }
-    );
+    std::ranges::sort(nodes, {}, &Node::name);
+    const auto it = std::ranges::adjacent_find(nodes, {}, &Node::name);
     if (it != nodes.end()) {
         throw std::runtime_error(std::format("Duplicate node name '{}' found", it->name));
     }

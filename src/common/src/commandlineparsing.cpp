@@ -34,17 +34,18 @@
 
 #include "commandlineparsing.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace common {
 
 bool parseDebugCommandlineArgument(std::vector<std::string> args) {
-    auto it = std::find(args.begin(), args.end(), "--debug");
+    auto it = std::ranges::find(args, "--debug");
     return it != args.end();
 }
 
 std::optional<std::pair<int, int>> parseLocationArgument(std::vector<std::string> args) {
-    auto it = std::find(args.begin(), args.end(), "--pos");
+    auto it = std::ranges::find(args, "--pos");
     if (it == args.end()) {
         return std::nullopt;
     }
@@ -59,7 +60,7 @@ std::optional<std::pair<int, int>> parseLocationArgument(std::vector<std::string
 }
 
 std::string parseConfigLocationArgument(const std::vector<std::string>& args) {
-    auto it = std::find(args.begin(), args.end(), "--config");
+    auto it = std::ranges::find(args, "--config");
     if (it == args.end()) {
         return "";
     }

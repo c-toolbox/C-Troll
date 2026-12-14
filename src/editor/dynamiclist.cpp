@@ -39,6 +39,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 DynamicList::DynamicList(QWidget* parent)
     : QScrollArea(parent)
@@ -71,7 +72,7 @@ void DynamicList::addItem(QWidget* item) {
 }
 
 void DynamicList::removeItem(QWidget* sender) {
-    const auto it = std::find(_items.begin(), _items.end(), sender);
+    const auto it = std::ranges::find(_items, sender);
     assert(it != _items.end());
 
     _items.erase(it);

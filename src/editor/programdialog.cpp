@@ -54,6 +54,7 @@
 #include <QSpinBox>
 #include <QStyle>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <filesystem>
 
 ProgramDialog::ConfigurationWidget::ConfigurationWidget() {
@@ -521,9 +522,10 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
             ClusterWidget* c = new ClusterWidget(cluster.name, cluster.parameters);
             _clusters->addItem(c);
 
-            const auto it = std::find_if(
-                clusters.first.begin(), clusters.first.end(),
-                [cluster](const Cluster& c) { return c.name == cluster.name; }
+            const auto it = std::ranges::find(
+                clusters.first,
+                cluster.name,
+                &Cluster::name
             );
             if (it == clusters.first.end()) {
                 c->label->setObjectName("invalid");
@@ -537,11 +539,7 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
             NodeWidget* n = new NodeWidget(node.name, node.parameters);
             _nodes->addItem(n);
 
-            const auto it = std::find_if(
-                nodes.first.begin(),
-                nodes.first.end(),
-                [node](const Node& n) { return n.name == node.name; }
-            );
+            const auto it = std::ranges::find(nodes.first, node.name, &Node::name);
             if (it == nodes.first.end()) {
                 n->label->setObjectName("invalid");
                 n->setToolTip("Could not find node in nodes folder");
@@ -556,8 +554,8 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
             );
             _favorites->addItem(f);
 
-            const bool hasCluster = std::any_of(
-                program.clusters.begin(), program.clusters.end(),
+            const bool hasCluster = std::ranges::any_of(
+                program.clusters,
                 [&favorite](const Program::Cluster& c) {
                     return c.name == favorite.cluster;
                 }
@@ -567,8 +565,8 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
                 f->setToolTip("Could not find cluster in the clusters of this program");
             }
 
-            const bool hasConfiguration = std::any_of(
-                program.configurations.begin(), program.configurations.end(),
+            const bool hasConfiguration = std::ranges::any_of(
+                program.configurations,
                 [&favorite](const Program::Configuration& c) {
                     return c.name == favorite.configuration;
                 }
@@ -661,20 +659,16 @@ std::string ProgramDialog::selectCluster() {
         common::loadJsonFromDirectory<Cluster>(_clusterPath);
 
     std::vector<ClusterWidget*> currClusters = _clusters->items<ClusterWidget>();
-    clusters.first.erase(
-        std::remove_if(
-            clusters.first.begin(), clusters.first.end(),
-            [&currClusters](const Cluster& c) {
-                const auto it = std::find_if(
-                    currClusters.begin(), currClusters.end(),
-                    [c](ClusterWidget* cw) {
-                        return cw->label->text().toStdString() == c.name;
-                    }
-                );
-                return it != currClusters.end();
-            }
-        ),
-        clusters.first.end()
+    std::erase_if(
+        clusters.first,
+        [&currClusters](const Cluster& c) {
+            return std::ranges::any_of(
+                currClusters,
+                [&c](ClusterWidget* cw) {
+                    return cw->label->text().toStdString() == c.name;
+                }
+            );
+        }
     );
 
     if (clusters.first.empty()) {
@@ -709,20 +703,14 @@ std::string ProgramDialog::selectNode() {
         common::loadJsonFromDirectory<Node>(_nodePath);
 
     std::vector<NodeWidget*> currNodes = _nodes->items<NodeWidget>();
-    nodes.first.erase(
-        std::remove_if(
-            nodes.first.begin(), nodes.first.end(),
-            [&currNodes](const Node& n) {
-                const auto it = std::find_if(
-                    currNodes.begin(), currNodes.end(),
-                    [n](NodeWidget* nw) {
-                        return nw->label->text().toStdString() == n.name;
-                    }
-                );
-                return it != currNodes.end();
-            }
-        ),
-        nodes.first.end()
+    std::erase_if(
+        nodes.first,
+        [&currNodes](const Node& n) {
+            return std::ranges::any_of(
+                currNodes,
+                [&n](NodeWidget* nw) { return nw->label->text().toStdString() == n.name; }
+            );
+        }
     );
 
     if (nodes.first.empty()) {
@@ -803,8 +791,8 @@ void ProgramDialog::updateSaveButton() {
     std::vector<ConfigurationWidget*> configurations =
         _configurations->items<ConfigurationWidget>();
 
-    const bool confHasName = std::all_of(
-        configurations.begin(), configurations.end(),
+    const bool confHasName = std::ranges::all_of(
+        configurations,
         [](ConfigurationWidget* config) { return !config->name->text().isEmpty(); }
     );
 

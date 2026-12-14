@@ -47,6 +47,7 @@
 #include <QProcessEnvironment>
 #include <QSharedMemory>
 #include <QTimer>
+#include <algorithm>
 #include <chrono>
 
 namespace {
@@ -78,7 +79,7 @@ namespace {
     }
 
     std::vector<std::string> parseTagsArgument(const std::vector<std::string>& args) {
-        auto it = std::find(args.begin(), args.end(), "--tags");
+        auto it = std::ranges::find(args, "--tags");
         if (it == args.end()) {
             return std::vector<std::string>();
         }

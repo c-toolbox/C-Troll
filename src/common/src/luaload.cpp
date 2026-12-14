@@ -228,7 +228,7 @@ namespace {
                     );
                 }
             }
-            std::sort(names.begin(), names.end());
+            std::ranges::sort(names);
         }
         catch (const std::exception& e) {
             error = e.what();

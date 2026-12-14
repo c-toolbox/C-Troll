@@ -37,6 +37,7 @@
 #include "database.h"
 #include "program.h"
 #include "logging.h"
+#include <algorithm>
 #include <assert.h>
 
 std::optional<common::StartCommandMessage> startProcessCommand(const Process& process) {
@@ -74,9 +75,10 @@ std::optional<common::StartCommandMessage> startProcessCommand(const Process& pr
         );
         return std::nullopt;
     }
-    auto it = std::find_if(
-        program->clusters.begin(), program->clusters.end(),
-        [cluster](const Program::Cluster& c) { return c.name == cluster->name; }
+    auto it = std::ranges::find(
+        program->clusters,
+        cluster->name,
+        &Program::Cluster::name
     );
     if (it == program->clusters.end()) {
         Log(
@@ -99,10 +101,10 @@ std::optional<common::StartCommandMessage> startProcessCommand(const Process& pr
 
     const ::Node* node = data::findNode(process.nodeId);
     if (node) {
-        const auto nIt = std::find_if(
-            prg.nodes.begin(),
-            prg.nodes.end(),
-            [node](const Program::NodeParameters& n) { return n.name == node->name; }
+        const auto nIt = std::ranges::find(
+            prg.nodes,
+            node->name,
+            &Program::NodeParameters::name
         );
         if (nIt != prg.nodes.end() && !nIt->parameters.empty()) {
             t.commandlineParameters += std::format(" {}", nIt->parameters);

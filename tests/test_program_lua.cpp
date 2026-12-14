@@ -456,7 +456,7 @@ return {
     for (const Program& p : programs) {
         names.push_back(p.name);
     }
-    std::sort(names.begin(), names.end());
+    std::ranges::sort(names);
     CHECK(names == std::vector<std::string>{ "Calibrator", "First", "Second", "Single" });
 
     // Every program gets its own identifier regardless of the file it came from
@@ -469,10 +469,7 @@ TEST_CASE("Lua Program: Example applications", "[Lua][Program]") {
     auto [programs, success] = loadProgramsFromDirectory(EXAMPLE_DIR "/applications");
     CHECK(success);
 
-    const auto it = std::find_if(
-        programs.begin(), programs.end(),
-        [](const Program& p) { return p.name == "Example 2.0"; }
-    );
+    const auto it = std::ranges::find(programs, "Example 2.0", &Program::name);
     REQUIRE(it != programs.end());
     CHECK(it->executable == "C:/Example/2.0/bin/example.exe");
     REQUIRE(it->configurations.size() == 2);

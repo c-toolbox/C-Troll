@@ -46,6 +46,7 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #include <random>
 
@@ -377,7 +378,7 @@ SettingsWidget::SettingsWidget(Configuration configuration,
 void SettingsWidget::removedColor(ColorWidget* sender) {
     _colorLayout->removeWidget(sender);
 
-    const auto it = std::find(_colors.begin(), _colors.end(), sender);
+    const auto it = std::ranges::find(_colors, sender);
     assert(it != _colors.end());
     _colors.erase(it);
 

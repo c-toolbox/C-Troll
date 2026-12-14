@@ -45,6 +45,7 @@
 #include <QStyle>
 #include <QStyleOption>
 #include <QVBoxLayout>
+#include <algorithm>
 
 void ConnectionWidget::setStatus(Status status) {
     std::string string = [](Status s) {
@@ -430,18 +431,9 @@ void ClusterWidget::updateConnectionStatus(Node::ID nodeId) {
     assert(cluster);
     std::vector<const Node*> nodes = data::findNodesForCluster(*cluster);
 
-    const bool allConnected = std::all_of(
-        nodes.begin(), nodes.end(),
-        std::mem_fn(&Node::isConnected)
-    );
-    const bool someConnected = !std::none_of(
-        nodes.begin(), nodes.end(),
-        std::mem_fn(&Node::isConnected)
-    );
-    const bool anyRejected = std::any_of(
-        nodes.begin(), nodes.end(),
-        std::mem_fn(&Node::isRejected)
-    );
+    const bool allConnected = std::ranges::all_of(nodes, &Node::isConnected);
+    const bool someConnected = std::ranges::any_of(nodes, &Node::isConnected);
+    const bool anyRejected = std::ranges::any_of(nodes, &Node::isRejected);
 
     ConnectionWidget::Status status = ConnectionWidget::Status::Disconnected;
     if (allConnected) {

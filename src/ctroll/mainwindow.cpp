@@ -52,6 +52,7 @@
 #include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <numeric>
@@ -223,8 +224,8 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     // Programs
     _programWidget = new programs::ProgramsWidget;
 
-    bool anyMissingTags = std::any_of(
-        defaultTags.begin(), defaultTags.end(),
+    bool anyMissingTags = std::ranges::any_of(
+        defaultTags,
         [](const std::string& tag) { return !data::tags().contains(tag); }
     );
     if (anyMissingTags) {
@@ -234,12 +235,9 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
             "ones that did not exist"
         );
 
-        defaultTags.erase(
-            std::remove_if(
-                defaultTags.begin(), defaultTags.end(),
-                [](const std::string& tag) { return !data::tags().contains(tag); }
-            ),
-            defaultTags.end()
+        std::erase_if(
+            defaultTags,
+            [](const std::string& tag) { return !data::tags().contains(tag); }
         );
     }
 
@@ -511,14 +509,9 @@ void MainWindow::handleTrayProcess(common::ProcessStatusMessage status) {
 void MainWindow::handleTrayStatus(Node::ID, common::TrayStatusMessage status) {
     // We need to remove all negative process ids as these are custom programs that we
     // don't really care about
-    status.processes.erase(
-        std::remove_if(
-            status.processes.begin(), status.processes.end(),
-            [](const common::TrayStatusMessage::ProcessInfo& pi) {
-                return pi.processId < 0;
-            }
-        ),
-        status.processes.end()
+    std::erase_if(
+        status.processes,
+        [](const common::TrayStatusMessage::ProcessInfo& pi) { return pi.processId < 0; }
     );
 
     // We need to check this *after* we remove the negative process IDs as we will
@@ -530,13 +523,10 @@ void MainWindow::handleTrayStatus(Node::ID, common::TrayStatusMessage status) {
 
     // We need to sort the incoming status messages as we need to figure out which
     // id values for new processes we should use
-    std::sort(
-        status.processes.begin(), status.processes.end(),
-        [](const common::TrayStatusMessage::ProcessInfo& lhs,
-           const common::TrayStatusMessage::ProcessInfo& rhs)
-        {
-            return lhs.processId < rhs.processId;
-        }
+    std::ranges::sort(
+        status.processes,
+        {},
+        &common::TrayStatusMessage::ProcessInfo::processId
     );
     const int hightestId = status.processes.back().processId;
     Process::setNextIdIfHigher(hightestId + 1);
@@ -746,13 +736,14 @@ void MainWindow::killAllProcesses(Cluster::ID id) const {
         // Send kill command to all clusters
         for (const Cluster* cluster : data::clusters()) {
             std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::copy(ns.begin(), ns.end(), std::back_inserter(nodes));
+            std::ranges::copy(ns, std::back_inserter(nodes));
         }
 
         // We have probably picked up a number of duplicates in this process as nodes can
         // be specified in multiple clusters
-        std::sort(nodes.begin(), nodes.end());
-        nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+        std::ranges::sort(nodes);
+        const auto [first, last] = std::ranges::unique(nodes);
+        nodes.erase(first, last);
     }
     else {
         // We want to send the kill command only to the nodes of a specific cluster
@@ -795,13 +786,14 @@ void MainWindow::killTrays(Cluster::ID id) const {
         // Send kill command to all clusters
         for (const Cluster* cluster : data::clusters()) {
             std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::copy(ns.begin(), ns.end(), std::back_inserter(nodes));
+            std::ranges::copy(ns, std::back_inserter(nodes));
         }
 
         // We have probably picked up a number of duplicates in this process as nodes can
         // be specified in multiple clusters
-        std::sort(nodes.begin(), nodes.end());
-        nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+        std::ranges::sort(nodes);
+        const auto [first, last] = std::ranges::unique(nodes);
+        nodes.erase(first, last);
     }
     else {
         // We want to send the kill command only to the nodes of a specific cluster
@@ -832,13 +824,14 @@ void MainWindow::restartNodes(Cluster::ID id) const {
         // Send kill command to all clusters
         for (const Cluster* cluster : data::clusters()) {
             std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::copy(ns.begin(), ns.end(), std::back_inserter(nodes));
+            std::ranges::copy(ns, std::back_inserter(nodes));
         }
 
         // We have probably picked up a number of duplicates in this process as nodes can
         // be specified in multiple clusters
-        std::sort(nodes.begin(), nodes.end());
-        nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+        std::ranges::sort(nodes);
+        const auto [first, last] = std::ranges::unique(nodes);
+        nodes.erase(first, last);
     }
     else {
         // We want to send the kill command only to the nodes of a specific cluster
@@ -869,13 +862,14 @@ void MainWindow::shutdownNodes(Cluster::ID id) const {
         // Send kill command to all clusters
         for (const Cluster* cluster : data::clusters()) {
             std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::copy(ns.begin(), ns.end(), std::back_inserter(nodes));
+            std::ranges::copy(ns, std::back_inserter(nodes));
         }
 
         // We have probably picked up a number of duplicates in this process as nodes can
         // be specified in multiple clusters
-        std::sort(nodes.begin(), nodes.end());
-        nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+        std::ranges::sort(nodes);
+        const auto [first, last] = std::ranges::unique(nodes);
+        nodes.erase(first, last);
     }
     else {
         // We want to send the kill command only to the nodes of a specific cluster

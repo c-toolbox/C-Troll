@@ -41,7 +41,9 @@
 #include <QMessageBox>
 #include <QTcpSocket>
 #include <Windows.h>
+#include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <numeric>
 
@@ -132,7 +134,7 @@ void SocketHandler::sendMessage(const nlohmann::json& message, bool printMessage
 void SocketHandler::disconnected(common::JsonSocket* socket) {
     Debug(std::format("Disconnected remote socket to {}", socket->peerAddress()));
 
-    auto ptr = std::find(_sockets.begin(), _sockets.end(), socket);
+    auto ptr = std::ranges::find(_sockets, socket);
     if (ptr != _sockets.end()) {
         (*ptr)->deleteLater();
         _sockets.erase(ptr);
@@ -181,11 +183,7 @@ void SocketHandler::newConnectionEstablished() {
                 try {
                     // We store a copy of the last n messages to be able to print those in
                     // case of a catastrophic error
-                    std::rotate(
-                        _lastMessages.rbegin(),
-                        _lastMessages.rbegin() + 1,
-                        _lastMessages.rend()
-                    );
+                    std::ranges::rotate(_lastMessages, std::prev(_lastMessages.end()));
 
                     MessageLog ml = {
                         .time = currentTime(),

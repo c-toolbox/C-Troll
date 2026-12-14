@@ -38,6 +38,7 @@
 #include "logging.h"
 #include "luaload.h"
 #include "version.h"
+#include <algorithm>
 #include <assert.h>
 #include <format>
 #include <iterator>
@@ -358,11 +359,7 @@ std::pair<std::vector<Program>, bool> loadProgramsFromDirectory(
         ::Log("Status", std::format("Loading file '{}'", file));
         try {
             std::vector<Program> programs = loadProgramsFromFile(p.path(), validator);
-            res.first.insert(
-                res.first.end(),
-                std::make_move_iterator(programs.begin()),
-                std::make_move_iterator(programs.end())
-            );
+            std::ranges::move(programs, std::back_inserter(res.first));
         }
         catch (const std::exception& e) {
             // We catch all exceptions here as a JSON file with a syntax error raises an

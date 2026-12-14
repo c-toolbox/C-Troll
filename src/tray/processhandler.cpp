@@ -37,6 +37,7 @@
 #include <QMetaEnum>
 #include "logging.h"
 #include "messages.h"
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 
@@ -442,8 +443,8 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
 std::map<int, ProcessHandler::ProcessInfo>::const_iterator ProcessHandler::processIt(
                                                                   QProcess* process) const
 {
-    const auto p = std::find_if(
-        _processes.begin(), _processes.end(),
+    const auto p = std::ranges::find_if(
+        _processes,
         [process](const std::pair<const int, ProcessInfo>& proc) {
             return proc.second.process == process;
         }

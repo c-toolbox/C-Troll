@@ -48,6 +48,8 @@
 #include <QMenu>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <ranges>
 #include <set>
 
 namespace programs {
@@ -88,10 +90,7 @@ ProgramButton::ProgramButton(const Cluster* cluster,
 void ProgramButton::updateStatus() {
     std::vector<const Node*> nodes = data::findNodesForCluster(*_cluster);
 
-    const bool allConnected = std::all_of(
-        nodes.begin(), nodes.end(),
-        std::mem_fn(&Node::isConnected)
-    );
+    const bool allConnected = std::ranges::all_of(nodes, &Node::isConnected);
     setEnabled(allConnected);
 
     Debug(id(), std::format("Update status. All connected: {}", allConnected));
@@ -102,8 +101,8 @@ void ProgramButton::processUpdated(Process::ID processId) {
 
     const Process* process = data::findProcess(processId);
 
-    auto it = std::find_if(
-        _processes.begin(), _processes.end(),
+    auto it = std::ranges::find_if(
+        _processes,
         [processId](const std::pair<const Node::ID, ProcessInfo>& p) {
             return p.second.processId.v == processId.v;
         }
@@ -197,18 +196,13 @@ void ProgramButton::updateMenu() {
     for (const std::pair<const Node::ID, ProcessInfo>& p : _processes) {
         actions.push_back(p.second.menuAction);
     }
-    std::sort(
-        actions.begin(), actions.end(),
-        [](QAction* lhs, QAction* rhs) {
-            return lhs->data().toString() < rhs->data().toString();
-        }
-    );
+    std::ranges::sort(actions, {}, [](QAction* a) { return a->data().toString(); });
 
     for (QAction* action : actions) {
         QString actName = action->data().toString();
         const std::string nodeName = actName.toLocal8Bit().constData();
-        const auto it = std::find_if(
-            _processes.begin(), _processes.end(),
+        const auto it = std::ranges::find_if(
+            _processes,
             [nodeName](const std::pair<const Node::ID, ProcessInfo>& p) {
                 const Node* node = data::findNode(p.first);
                 return node->name == nodeName;
@@ -251,8 +245,8 @@ bool ProgramButton::isProcessRunning(Node::ID nodeId) const {
 }
 
 bool ProgramButton::hasNoProcessRunning() const {
-    return std::none_of(
-        _cluster->nodes.begin(), _cluster->nodes.end(),
+    return std::ranges::none_of(
+        _cluster->nodes,
         [this](const std::string& n) {
             const Node* node = data::findNode(n);
             return isProcessRunning(node->id);
@@ -261,8 +255,8 @@ bool ProgramButton::hasNoProcessRunning() const {
 }
 
 bool ProgramButton::hasAllProcessesRunning() const {
-    return std::all_of(
-        _cluster->nodes.begin(), _cluster->nodes.end(),
+    return std::ranges::all_of(
+        _cluster->nodes,
         [this](const std::string& n) {
             const Node* node = data::findNode(n);
             return isProcessRunning(node->id);
@@ -315,11 +309,9 @@ ClusterWidget::ClusterWidget(const Cluster* cluster,
 }
 
 void ClusterWidget::updateStatus() {
-    std::for_each(
-        _startButtons.begin(), _startButtons.end(),
-        [](const std::pair<const Program::Configuration::ID, ProgramButton*>& p) {
-            p.second->updateStatus();
-        }
+    std::ranges::for_each(
+        _startButtons | std::views::values,
+        &ProgramButton::updateStatus
     );
 }
 
@@ -747,8 +739,8 @@ void ProgramsWidget::processUpdated(Process::ID processId) {
 void ProgramsWidget::selectTags(std::vector<std::string> tags) {
     // Check that all that want to be picked also exist
     assert(
-        std::all_of(
-            tags.begin(), tags.end(),
+        std::ranges::all_of(
+            tags,
             [](std::string tag) { return data::tags().contains(tag); }
         )
     );
@@ -797,8 +789,8 @@ void ProgramsWidget::searchUpdated(std::string text) {
             else {
                 auto toLower = [](const std::string& str) {
                     std::string res;
-                    std::transform(
-                        str.begin(), str.end(),
+                    std::ranges::transform(
+                        str,
                         std::back_inserter(res),
                         [](char c) { return static_cast<char>(::tolower(c)); }
                     );

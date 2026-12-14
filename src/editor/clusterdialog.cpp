@@ -51,15 +51,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <filesystem>
-
-bool operator==(const Node& node, const std::string& name) {
-    return node.name == name;
-}
-
-bool operator==(QLabel* name, const Node& node) {
-    return node.name == name->text().toStdString();
-}
 
 ClusterDialog::ClusterDialog(QWidget* parent, std::string clusterPath,
                              std::string nodePath)
@@ -138,7 +131,7 @@ ClusterDialog::ClusterDialog(QWidget* parent, std::string clusterPath,
             QLabel* nodeLabel = new QLabel(QString::fromStdString(node));
             _nodes->addItem(nodeLabel);
 
-            const auto it = std::find(nodes.first.begin(), nodes.first.end(), node);
+            const auto it = std::ranges::find(nodes.first, node, &Node::name);
             if (it == nodes.first.end()) {
                 nodeLabel->setObjectName("invalid");
                 nodeLabel->setToolTip("Could not find node in nodes folder");
@@ -172,15 +165,14 @@ void ClusterDialog::addNewNode() {
 
     // Remove the nodes that have already been added
     std::vector<QLabel*> currentNodes = _nodes->items<QLabel>();
-    nodes.first.erase(
-        std::remove_if(
-            nodes.first.begin(), nodes.first.end(),
-            [&currentNodes](const Node& n) {
-                const auto it = std::find(currentNodes.begin(), currentNodes.end(), n);
-                return it != currentNodes.end();
-            }
-        ),
-        nodes.first.end()
+    std::erase_if(
+        nodes.first,
+        [&currentNodes](const Node& n) {
+            return std::ranges::any_of(
+                currentNodes,
+                [&n](QLabel* label) { return label->text().toStdString() == n.name; }
+            );
+        }
     );
 
     if (nodes.first.empty()) {

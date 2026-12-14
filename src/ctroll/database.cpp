@@ -37,6 +37,7 @@
 #include <jsonvalidation.h>
 #include <logging.h>
 #include <QObject>
+#include <algorithm>
 #include <random>
 
 namespace {
@@ -101,18 +102,12 @@ std::set<std::string> tags() {
 
 
 const Cluster* findCluster(Cluster::ID id) {
-    const auto it = std::find_if(
-        gClusters.begin(), gClusters.end(),
-        [id](const std::unique_ptr<Cluster>& c) { return c->id == id; }
-    );
+    const auto it = std::ranges::find(gClusters, id, &Cluster::id);
     return it != gClusters.end() ? it->get() : nullptr;
 }
 
 const Cluster* findCluster(std::string_view name) {
-    const auto it = std::find_if(
-        gClusters.begin(), gClusters.end(),
-        [name](const std::unique_ptr<Cluster>& c) { return c->name == name; }
-    );
+    const auto it = std::ranges::find(gClusters, name, &Cluster::name);
     return it != gClusters.end() ? it->get() : nullptr;
 }
 
@@ -129,8 +124,7 @@ std::vector<const Cluster*> findClustersForProgram(const Program& program) {
 std::vector<const Cluster*> findClusterForNode(const Node& node) {
     std::vector<const Cluster*> clusters;
     for (const std::unique_ptr<Cluster>& cluster : gClusters) {
-        auto i = std::find(cluster->nodes.begin(), cluster->nodes.end(), node.name);
-        if (i != cluster->nodes.end()) {
+        if (std::ranges::find(cluster->nodes, node.name) != cluster->nodes.end()) {
             clusters.push_back(cluster.get());
         }
     }
@@ -138,18 +132,12 @@ std::vector<const Cluster*> findClusterForNode(const Node& node) {
 }
 
 const Node* findNode(Node::ID id) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [id](const std::unique_ptr<Node>& n) { return n->id == id; }
-    );
+    const auto it = std::ranges::find(gNodes, id, &Node::id);
     return it != gNodes.end() ? it->get() : nullptr;
 }
 
 const Node* findNode(std::string_view name) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [name](const std::unique_ptr<Node>& n) { return n->name == name; }
-    );
+    const auto it = std::ranges::find(gNodes, name, &Node::name);
     return it != gNodes.end() ? it->get() : nullptr;
 }
 
@@ -165,67 +153,48 @@ std::vector<const Node*> findNodesForCluster(const Cluster& cluster) {
 }
 
 void setNodeConnecting(Node::ID id, bool connected) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [id](const std::unique_ptr<Node>& n) { return n->id == id; }
-    );
+    const auto it = std::ranges::find(gNodes, id, &Node::id);
     if (it != gNodes.end()) {
         (*it)->isConnecting = connected;
     }
 }
 
 void setNodeConnected(Node::ID id, bool connected) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [id](const std::unique_ptr<Node>& n) { return n->id == id; }
-    );
+    const auto it = std::ranges::find(gNodes, id, &Node::id);
     if (it != gNodes.end()) {
         (*it)->isConnected = connected;
     }
 }
 
 void setNodeRejected(Node::ID id, bool rejected) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [id](const std::unique_ptr<Node>& n) { return n->id == id; }
-    );
+    const auto it = std::ranges::find(gNodes, id, &Node::id);
     if (it != gNodes.end()) {
         (*it)->isRejected = rejected;
     }
 }
 
 void setNodeDisconnecting(Node::ID id) {
-    const auto it = std::find_if(
-        gNodes.begin(), gNodes.end(),
-        [id](const std::unique_ptr<Node>& n) { return n->id == id; }
-    );
+    const auto it = std::ranges::find(gNodes, id, &Node::id);
     if (it != gNodes.end()) {
         (*it)->isConnecting = false;
         (*it)->isConnected = false;
     }
 }
 const Program* findProgram(Program::ID id) {
-    const auto it = std::find_if(
-        gPrograms.begin(), gPrograms.end(),
-        [id](const std::unique_ptr<Program>& p) { return p->id == id; }
-    );
+    const auto it = std::ranges::find(gPrograms, id, &Program::id);
     return it != gPrograms.end() ? it->get() : nullptr;
 }
 
 const Program* findProgram(std::string_view name) {
-    const auto it = std::find_if(
-        gPrograms.begin(), gPrograms.end(),
-        [name](const std::unique_ptr<Program>& p) { return p->name == name; }
-    );
+    const auto it = std::ranges::find(gPrograms, name, &Program::name);
     return it != gPrograms.end() ? it->get() : nullptr;
 }
 
 const Program::Configuration* findConfigurationForProgram(const Program& program,
                                                           Program::Configuration::ID id)
 {
-    const auto it = std::find_if(
-        program.configurations.begin(), program.configurations.end(),
-        [id](const Program::Configuration& c) { return c.id == id; }
+    const auto it = std::ranges::find(
+        program.configurations, id, &Program::Configuration::id
     );
     return it != program.configurations.end() ? &(*it) : nullptr;
 }
@@ -233,9 +202,8 @@ const Program::Configuration* findConfigurationForProgram(const Program& program
 const Program::Configuration* findConfigurationForProgram(const Program& program,
                                                           std::string_view name)
 {
-    const auto it = std::find_if(
-        program.configurations.begin(), program.configurations.end(),
-        [name](const Program::Configuration& c) { return c.name == name; }
+    const auto it = std::ranges::find(
+        program.configurations, name, &Program::Configuration::name
     );
     return it != program.configurations.end() ? &(*it) : nullptr;
 }
@@ -244,20 +212,16 @@ bool hasTag(Program::ID id, const std::vector<std::string>& tags) {
     assert(!tags.empty());
     const Program* program = findProgram(id);
 
-    bool res = true;
-    for (const std::string& tag : tags) {
-        const auto it = std::find(program->tags.begin(), program->tags.end(), tag);
-        bool foundTag = it != program->tags.end();
-        res &= foundTag;
-    }
-    return res;
+    return std::ranges::all_of(
+        tags,
+        [program](const std::string& tag) {
+            return std::ranges::find(program->tags, tag) != program->tags.end();
+        }
+    );
 }
 
 const Process* findProcess(Process::ID id) {
-    const auto it = std::find_if(
-        gProcesses.begin(), gProcesses.end(),
-        [id](const std::unique_ptr<Process>& p) { return p->id.v == id.v; }
-    );
+    const auto it = std::ranges::find(gProcesses, id, &Process::id);
     return it != gProcesses.end() ? it->get() : nullptr;
 }
 
@@ -266,10 +230,7 @@ void addProcess(std::unique_ptr<Process> process) {
 }
 
 void setProcessStatus(Process::ID id, common::ProcessStatusMessage::Status status) {
-    const auto it = std::find_if(
-        gProcesses.begin(), gProcesses.end(),
-        [id](const std::unique_ptr<Process>& p) { return p->id.v == id.v; }
-    );
+    const auto it = std::ranges::find(gProcesses, id, &Process::id);
     if (it != gProcesses.end()) {
         (*it)->status = status;
     }
@@ -280,10 +241,7 @@ Color colorForTag(std::string_view tag) {
     assert(!tag.empty());
 
     // First check if we have a dedicated color for this tag
-    auto it = std::find_if(
-        gTagColors.begin(), gTagColors.end(),
-        [tag](const Color& c) { return c.tag == tag; }
-    );
+    auto it = std::ranges::find(gTagColors, tag, &Color::tag);
 
     if (it != gTagColors.end()) {
         // If we do, great, and we return it
@@ -375,14 +333,8 @@ bool loadData(std::string_view programPath, std::string_view clusterPath,
     }
 
     // Check for duplicates
-    std::sort(
-        clusters.begin(), clusters.end(),
-        [](const Cluster& lhs, const Cluster& rhs) { return lhs.name < rhs.name; }
-    );
-    const auto it = std::adjacent_find(
-        clusters.begin(), clusters.end(),
-        [](const Cluster& lhs, const Cluster& rhs) { return lhs.name == rhs.name; }
-    );
+    std::ranges::sort(clusters, {}, &Cluster::name);
+    const auto it = std::ranges::adjacent_find(clusters, {}, &Cluster::name);
     if (it != clusters.end()) {
         throw std::runtime_error(std::format(
             "Duplicate cluster name '{}' found", it->name
@@ -462,8 +414,8 @@ bool loadData(std::string_view programPath, std::string_view clusterPath,
             }
         }
         for (const Program::Favorite& favorite : program.favorites) {
-            const bool hasCluster = std::any_of(
-                program.clusters.begin(), program.clusters.end(),
+            const bool hasCluster = std::ranges::any_of(
+                program.clusters,
                 [&favorite](const Program::Cluster& c) {
                     return c.name == favorite.cluster;
                 }
@@ -475,8 +427,8 @@ bool loadData(std::string_view programPath, std::string_view clusterPath,
                 ));
             }
 
-            const bool hasConfiguration = std::any_of(
-                program.configurations.begin(), program.configurations.end(),
+            const bool hasConfiguration = std::ranges::any_of(
+                program.configurations,
                 [&favorite](const Program::Configuration& c) {
                     return c.name == favorite.configuration;
                 }

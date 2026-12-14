@@ -55,8 +55,8 @@ namespace programs {
 
 bool hasFavorites() {
     const std::vector<const Program*> programs = data::programs();
-    return std::any_of(
-        programs.begin(), programs.end(),
+    return std::ranges::any_of(
+        programs,
         [](const Program* p) { return !p->favorites.empty(); }
     );
 }

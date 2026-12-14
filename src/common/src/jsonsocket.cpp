@@ -36,6 +36,7 @@
 
 #include "logging.h"
 #include <QNetworkProxy>
+#include <algorithm>
 
 namespace {
     void Debug(std::string msg) {
@@ -101,7 +102,7 @@ void JsonSocket::parseBuffer() {
         // If it is the first package to arrive, we extract the expected length of the
         // message
         if (_payloadSize == -1) {
-            const auto it = std::find(_buffer.begin(), _buffer.end(), '#');
+            const auto it = std::ranges::find(_buffer, '#');
             if (it == _buffer.end()) {
                 // The header has not been fully received yet
                 return;
