@@ -254,7 +254,7 @@ void ProcessWidget::addMessage(common::ProcessOutputMessage message) {
     std::string msg = message.message;
     // Some of the incoming messages might have a newline character at the end, but we
     // want to normalize that
-    if (msg.back() != '\n') {
+    if (msg.empty() || msg.back() != '\n') {
         msg.push_back('\n');
     }
     if (message.outputType == common::ProcessOutputMessage::OutputType::StdOut) {

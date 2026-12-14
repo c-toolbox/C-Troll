@@ -38,10 +38,12 @@
 #include <QObject>
 
 #include "messages.h"
+#include "outputdecoder.h"
 #include <QProcess>
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <string>
 
 namespace tray {
@@ -56,6 +58,12 @@ public:
         // The pre-start script of the process while it is running. The process itself is
         // only started after this script has finished
         QProcess* preStartProcess = nullptr;
+
+        // The decoders for the standard output and standard error of the process, if they
+        // are forwarded to C-Troll. They are shared between copies of this struct, as
+        // they keep the bytes of characters that are split between two reads
+        std::shared_ptr<OutputDecoder> stdOutDecoder;
+        std::shared_ptr<OutputDecoder> stdErrDecoder;
 
         std::string executable;
 
@@ -108,6 +116,11 @@ private:
     void createAndRunProcessFromCommandMessage(
         const common::StartCommandMessage& command);
 
+    // Sends everything that the process has written to the standard output or standard
+    // error since the last call to C-Troll
+    void forwardOutput(QProcess* process,
+        common::ProcessOutputMessage::OutputType outputType);
+
     // Called when the pre-start script of the process with the provided id has finished
     // or failed to start
     void finishPreStart(int id);
@@ -122,7 +135,8 @@ private:
     // Kills all processes and informs C-Troll about it
     void killAllProcesses();
 
-    // Informs C-Troll that the process was ended at the request of the user and removes it
+    // Informs C-Troll that the process was ended at the request of the user and removes
+    // it
     void removeUserTerminatedProcess(std::map<int, ProcessInfo>::const_iterator it);
 
     // Removes the process from the list, destroys the owned QProcess and the pre-start

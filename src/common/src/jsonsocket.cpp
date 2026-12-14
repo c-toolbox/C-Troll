@@ -68,7 +68,15 @@ QTcpSocket::SocketState JsonSocket::state() const {
     return _socket->state();
 }
 void JsonSocket::write(const nlohmann::json& jsonDocument) {
-    const std::string jsonText = jsonDocument.dump();
+    // Text that is not valid UTF-8 would cause `dump` to throw an exception, so invalid
+    // bytes are replaced instead. The Tray already ensures that the output of processes
+    // is valid UTF-8, but other text, such as paths, might not be
+    const std::string jsonText = jsonDocument.dump(
+        -1,
+        ' ',
+        false,
+        nlohmann::json::error_handler_t::replace
+    );
     const std::string msg = std::format("{}#{}", jsonText.size(), jsonText);
 
     const qint64 res = _socket->write(msg.data(), static_cast<qint64>(msg.size()));

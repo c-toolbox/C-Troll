@@ -73,6 +73,9 @@ namespace {
     void Log(std::string msg) {
         ::Log("ProcessHandler", std::move(msg));
     }
+
+    // The maximum number of bytes of output that is sent in a single message
+    constexpr size_t MaxOutputMessageSize = 1024 * 1024;
 } // namespace
 
 namespace tray {
@@ -184,9 +187,9 @@ void ProcessHandler::handlerErrorOccurred(QProcess::ProcessError error) {
     }
 
     if (p->second.wasUserTerminated && error == QProcess::Crashed) {
-        // If the process was terminated on behest of the user, than this error message
-        // is going to be the error that tells us that the program "crashed", which we
-        // don't want to sent to the UI as it would be confusing. If the user wanted to
+        // If the process was terminated on behest of the user, than this error message is
+        // going to be the error that tells us that the program "crashed", which we don't
+        // want to sent to the UI as it would be confusing. If the user wanted to
         // terminate the process, they wouldn't expect it to show up as crashed instead
         return;
     }
@@ -197,8 +200,8 @@ void ProcessHandler::handlerErrorOccurred(QProcess::ProcessError error) {
     msg.status = toTrayStatus(error);
     emit sendSocketMessage(msg);
 
-    // The FailedToStart error is handled differently since that is the one that will
-    // not also lead to a `handleFinished` call
+    // The FailedToStart error is handled differently since that is the one that will not
+    // also lead to a `handleFinished` call
     if (error == QProcess::ProcessError::FailedToStart) {
         Debug(std::format("Removing process {}", p->second.processId));
         const ProcessInfo info = removeProcess(p);
@@ -210,7 +213,7 @@ void ProcessHandler::handleStarted() {
     Debug("Process started");
     QProcess* process = qobject_cast<QProcess*>(QObject::sender());
 
-    // Find specifc value in process map i.e. process
+    // Find specific value in process map i.e. process
     auto p = processIt(process);
     assert(p != _processes.end());
     if (p != _processes.end()) {
@@ -274,40 +277,43 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
 }
 
 void ProcessHandler::handleReadyReadStandardError() {
-    Debug("Reading stderr message");
-
     QProcess* proc = qobject_cast<QProcess*>(QObject::sender());
-
-    // Find specifc value in process map i.e. process
-    auto p = processIt(proc);
-    assert(p != _processes.end());
-    if (p != _processes.end()) {
-        Debug(std::format("Found process {}", p->second.processId));
-
-        // Send out the TrayProcessLogMessage with the stderror key
-        common::ProcessOutputMessage msg;
-        msg.processId = p->second.processId;
-        msg.outputType = common::ProcessOutputMessage::OutputType::StdErr;
-        msg.message =
-            QString::fromLatin1(proc->readAllStandardError()).toLocal8Bit().constData();
-        emit sendSocketMessage(msg);
-    }
+    forwardOutput(proc, common::ProcessOutputMessage::OutputType::StdErr);
 }
 
 void ProcessHandler::handleReadyReadStandardOutput() {
     QProcess* proc = qobject_cast<QProcess*>(QObject::sender());
+    forwardOutput(proc, common::ProcessOutputMessage::OutputType::StdOut);
+}
 
-    // Find specific value in process map i.e. process
-    auto p = processIt(proc);
-    if (p != _processes.end()) {
+void ProcessHandler::forwardOutput(QProcess* process,
+                                   common::ProcessOutputMessage::OutputType outputType)
+{
+    const auto p = processIt(process);
+    if (p == _processes.end()) {
+        return;
+    }
+
+    const bool isStdOut = outputType == common::ProcessOutputMessage::OutputType::StdOut;
+    const QByteArray bytes =
+        isStdOut ? process->readAllStandardOutput() : process->readAllStandardError();
+    const std::shared_ptr<OutputDecoder>& decoder =
+        isStdOut ? p->second.stdOutDecoder : p->second.stdErrDecoder;
+    assert(decoder);
+    const std::string text = decoder->decode(bytes);
+
+    // A process can write a lot of output at once, which is split into several messages
+    // to stay well below the maximum size of a message, even if every byte of a piece
+    // has to be escaped in the JSON message
+    for (std::string& piece : splitUtf8(text, MaxOutputMessageSize)) {
         common::ProcessOutputMessage msg;
         msg.processId = p->second.processId;
-        msg.message =
-            QString::fromLatin1(proc->readAllStandardOutput()).toLocal8Bit().constData();
-        msg.outputType = common::ProcessOutputMessage::OutputType::StdOut;
+        msg.outputType = outputType;
+        msg.message = std::move(piece);
 
-        // We don't need to print every console message to the log of the tray application
-        emit sendSocketMessage(msg, false);
+        // We don't need to print every console message to the log of the tray
+        // application, but errors are worth keeping
+        emit sendSocketMessage(msg, !isStdOut);
     }
 }
 
@@ -353,6 +359,10 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
         .shouldAutoRestart = cmd.autoRestart,
         .startMessage = cmd
     };
+    if (cmd.forwardStdOutStdErr) {
+        info.stdOutDecoder = std::make_shared<OutputDecoder>();
+        info.stdErrDecoder = std::make_shared<OutputDecoder>();
+    }
     _processes[info.processId] = info;
 
     // Send out the TrayProcessStatus with the status "Starting"
@@ -506,7 +516,7 @@ void ProcessHandler::killAllProcesses() {
 }
 
 void ProcessHandler::removeUserTerminatedProcess(
-                                           std::map<int, ProcessInfo>::const_iterator it)
+                                            std::map<int, ProcessInfo>::const_iterator it)
 {
     common::ProcessStatusMessage msg;
     msg.processId = it->second.processId;
@@ -530,13 +540,13 @@ std::map<int, ProcessHandler::ProcessInfo>::const_iterator ProcessHandler::proce
 }
 
 std::map<int, ProcessHandler::ProcessInfo>::const_iterator ProcessHandler::processIt(
-                                                                          int id) const
+                                                                             int id) const
 {
     return _processes.find(id);
 }
 
 ProcessHandler::ProcessInfo ProcessHandler::removeProcess(
-                                       std::map<int, ProcessInfo>::const_iterator it)
+                                            std::map<int, ProcessInfo>::const_iterator it)
 {
     ProcessInfo info = it->second;
     _processes.erase(it);

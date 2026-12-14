@@ -74,6 +74,8 @@ set(TRAY_FILES
   configuration.h
   mainwindow.cpp
   mainwindow.h
+  outputdecoder.cpp
+  outputdecoder.h
   processhandler.cpp
   processhandler.h
   sockethandler.cpp
@@ -129,7 +131,11 @@ add_executable(UnitTest
   test_trayconnectedmessage.cpp
   test_traystatusmessage.cpp
 
+  # Communication
+  test_jsonsocket.cpp
+
   # Tray
+  test_outputdecoder.cpp
   test_processhandler.cpp
 
   # Test infrastructure

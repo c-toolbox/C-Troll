@@ -34,6 +34,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "eventloop.h"
 #include "messages.h"
 #include "tray/processhandler.h"
 #include <QCoreApplication>
@@ -42,15 +43,16 @@
 #include <QProcess>
 #include <chrono>
 #include <format>
-#include <functional>
 #include <string>
-#include <thread>
 #include <vector>
 
 // These tests use the TestHelper program as the process that the ProcessHandler starts
 
 using namespace std::chrono_literals;
+using test::processEventsFor;
+using test::waitUntil;
 using Status = common::ProcessStatusMessage::Status;
+using OutputType = common::ProcessOutputMessage::OutputType;
 using tray::ProcessHandler;
 
 namespace {
@@ -94,6 +96,21 @@ namespace {
             return res;
         }
 
+        // Returns the combined output of the requested type of the process with the
+        // provided id
+        std::string output(int id, OutputType type) const {
+            std::string res;
+            for (const nlohmann::json& message : messages) {
+                if (common::isValidMessage<common::ProcessOutputMessage>(message)) {
+                    common::ProcessOutputMessage msg = message;
+                    if (msg.processId == id && msg.outputType == type) {
+                        res += msg.message;
+                    }
+                }
+            }
+            return res;
+        }
+
         std::vector<nlohmann::json> messages;
         std::vector<int> started;
         std::vector<int> closed;
@@ -121,28 +138,6 @@ namespace {
         return std::format("\"{}\" {}", TEST_HELPER, parameters);
     }
 
-    // Processes events until the condition is fulfilled or the timeout has passed and
-    // returns whether the condition was fulfilled
-    bool waitUntil(const std::function<bool()>& condition,
-                   std::chrono::milliseconds timeout = 10s)
-    {
-        QElapsedTimer timer;
-        timer.start();
-        while (!condition()) {
-            if (timer.elapsed() > timeout.count()) {
-                return false;
-            }
-            QCoreApplication::processEvents();
-            std::this_thread::sleep_for(5ms);
-        }
-        return true;
-    }
-
-    // Processes events for the provided amount of time
-    void processEventsFor(std::chrono::milliseconds duration) {
-        waitUntil([]() { return false; }, duration);
-    }
-
     // Returns the number of QProcess objects that the handler still owns, after deleting
     // those that were scheduled for deletion
     qsizetype ownedProcesses(const ProcessHandler& handler) {
@@ -152,8 +147,8 @@ namespace {
 } // namespace
 
 TEST_CASE("ProcessHandler: Normal exit is reported", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "exit:0"), "test");
     REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
@@ -167,8 +162,8 @@ TEST_CASE("ProcessHandler: Normal exit is reported", "[ProcessHandler]") {
 }
 
 TEST_CASE("ProcessHandler: Executable that can't be started", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     common::StartCommandMessage msg;
     msg.id = 1;
@@ -181,8 +176,8 @@ TEST_CASE("ProcessHandler: Executable that can't be started", "[ProcessHandler]"
 }
 
 TEST_CASE("ProcessHandler: Crashed process is restarted", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(
         startCommand(1, "sleep:100 exit:0xC0000005", "", true),
@@ -200,8 +195,8 @@ TEST_CASE("ProcessHandler: Crashed process is restarted", "[ProcessHandler]") {
 }
 
 TEST_CASE("ProcessHandler: Normal exit does not restart", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "exit:0", "", true), "test");
     REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
@@ -217,8 +212,8 @@ TEST_CASE("ProcessHandler: Exit stops a process without restarting it",
     // The TestHelper is a console application which ignores the request to close, so
     // it has to be killed after the timeout. A killed process counts as crashed, which
     // must not lead to a restart
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "sleep:30000", "", true), "test");
     REQUIRE(waitUntil([&]() { return rec.started.size() == 1; }));
@@ -236,8 +231,8 @@ TEST_CASE("ProcessHandler: Exit stops a process without restarting it",
 }
 
 TEST_CASE("ProcessHandler: Exit of an unknown process", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(exitCommand(42), "test");
 
@@ -246,8 +241,8 @@ TEST_CASE("ProcessHandler: Exit of an unknown process", "[ProcessHandler]") {
 }
 
 TEST_CASE("ProcessHandler: KillAll", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "sleep:30000"), "test");
     handler.handleSocketMessage(startCommand(2, "sleep:30000"), "test");
@@ -262,8 +257,8 @@ TEST_CASE("ProcessHandler: KillAll", "[ProcessHandler]") {
 }
 
 TEST_CASE("ProcessHandler: Duplicate start command is ignored", "[ProcessHandler]") {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "sleep:30000"), "test");
     REQUIRE(waitUntil([&]() { return rec.started.size() == 1; }));
@@ -277,8 +272,8 @@ TEST_CASE("ProcessHandler: Duplicate start command is ignored", "[ProcessHandler
 TEST_CASE("ProcessHandler: Program starts after the pre-start script",
           "[ProcessHandler]")
 {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     QElapsedTimer timer;
     timer.start();
@@ -297,8 +292,8 @@ TEST_CASE("ProcessHandler: Program starts after the pre-start script",
 TEST_CASE("ProcessHandler: Messages are handled while the pre-start script runs",
           "[ProcessHandler]")
 {
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     QElapsedTimer timer;
     timer.start();
@@ -327,8 +322,8 @@ TEST_CASE("ProcessHandler: Pre-start script that can't be started",
           "[ProcessHandler]")
 {
     // A failing pre-start script does not prevent the program from being started
-    ProcessHandler handler(TerminateTimeout);
-    Recorder rec(handler);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(
         startCommand(1, "exit:0", "\"C:/this/script/does/not/exist.exe\""),
@@ -337,4 +332,28 @@ TEST_CASE("ProcessHandler: Pre-start script that can't be started",
     REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
     CHECK(rec.started == std::vector{ 1 });
     CHECK(rec.statuses(1).back() == Status::NormalExit);
+}
+
+TEST_CASE("ProcessHandler: Output is forwarded as valid UTF-8", "[ProcessHandler]") {
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
+
+    // The 'ä' (c3 a4) on the standard output is written in two parts, so that it is split
+    // between two reads. On the standard error, e4 is an 'ä' in the Windows-1252 code
+    // page and 80 is a lone continuation byte, neither of which is valid UTF-8
+    common::StartCommandMessage msg;
+    msg.id = 1;
+    msg.executable = TEST_HELPER;
+    msg.commandlineParameters = "out:41c3 sleep:200 out:a442 err:e4 sleep:200 err:4380";
+    msg.forwardStdOutStdErr = true;
+    handler.handleSocketMessage(msg, "test");
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
+
+    CHECK(rec.output(1, OutputType::StdOut) == "A\xc3\xa4" "B");
+    CHECK(rec.output(1, OutputType::StdErr) == "\xef\xbf\xbd" "C" "\xef\xbf\xbd");
+
+    // Every message can be converted to text without replacing any invalid characters
+    for (const nlohmann::json& message : rec.messages) {
+        CHECK_NOTHROW(message.dump());
+    }
 }

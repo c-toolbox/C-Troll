@@ -36,6 +36,7 @@ set(HEADER_FILES
   centralwidget.h
   configuration.h
   mainwindow.h
+  outputdecoder.h
   processhandler.h
   sockethandler.h
 )
@@ -45,6 +46,7 @@ set(SOURCE_FILES
   configuration.cpp
   main.cpp
   mainwindow.cpp
+  outputdecoder.cpp
   processhandler.cpp
   sockethandler.cpp
 )
