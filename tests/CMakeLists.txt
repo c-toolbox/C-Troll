@@ -135,6 +135,9 @@ add_executable(UnitTest
   test_jsonsocket.cpp
   test_messageframer.cpp
 
+  # C-Troll
+  test_restconnectionhandler.cpp
+
   # Tray
   test_outputdecoder.cpp
   test_processhandler.cpp
@@ -143,11 +146,14 @@ add_executable(UnitTest
   test_testhelper.cpp
 )
 # The headers of the applications are included with the name of their folder, such as
-# "ctroll/database.h", as both applications have headers with the same names
+# "ctroll/database.h", as both applications have headers with the same names and some of
+# them have the same name as system headers, for example "process.h"
 target_include_directories(UnitTest PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(
   UnitTest
-  PRIVATE common Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Catch2::Catch2
+  PRIVATE
+    common Qt6::Core Qt6::Gui Qt6::HttpServer Qt6::Widgets Qt6::Network Catch2::Catch2
+    httplib::httplib
 )
 target_compile_definitions(UnitTest PRIVATE
   EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/example"

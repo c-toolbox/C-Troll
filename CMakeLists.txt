@@ -45,7 +45,7 @@ endif ()
 # Match the dynamic CRT used by the x64-windows vcpkg triplet in both Debug and Release
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
-find_package(Qt6 COMPONENTS Core Gui Network Widgets REQUIRED)
+find_package(Qt6 COMPONENTS Core Gui HttpServer Network Widgets REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(nlohmann_json_schema_validator CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)

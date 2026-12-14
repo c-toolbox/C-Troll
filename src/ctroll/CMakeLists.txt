@@ -88,7 +88,10 @@ add_executable(C-Troll WIN32
   ${RESOURCE_FILES}
   ${CMAKE_SOURCE_DIR}/resources/C-Troll.rc
 )
-target_link_libraries(C-Troll PRIVATE common Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
+target_link_libraries(
+  C-Troll
+  PRIVATE common Qt6::Core Qt6::Gui Qt6::HttpServer Qt6::Widgets Qt6::Network
+)
 qt_disable_unicode_defines(C-Troll)
 
 # Just in case, create the bin directory

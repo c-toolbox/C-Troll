@@ -36,29 +36,25 @@
 
 #include "database.h"
 #include "logging.h"
-#include <QRegularExpression>
-#include <QTcpSocket>
+#include <QHttpHeaders>
+#include <QHttpServerRequest>
+#include <QHttpServerResponder>
+#include <QHttpServerResponse>
+#include <QTcpServer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <nlohmann/json.hpp>
-#include <optional>
+#include <algorithm>
+#include <cassert>
+#include <cctype>
+#include <format>
+#include <stdexcept>
 #include <string_view>
-#include <tuple>
 
 namespace {
-    enum class Response {
-        Ok,
-        BadRequest,
-        Unauthorized,
-        Forbidden,
-        NotFound
-    };
-
-    enum class HttpMethod {
-        Get,
-        Post,
-        Unknown
-    };
+    using Request = ctroll::RestConnectionHandler::Request;
+    using Response = ctroll::RestConnectionHandler::Response;
+    using Status = ctroll::RestConnectionHandler::Response::Status;
 
     enum class Endpoint {
         StartProgram,
@@ -79,60 +75,21 @@ namespace {
         ::Log("REST", std::move(msg));
     }
 
-    void sendResponse(QTcpSocket& socket, Response response, std::string content) {
-        if (content.empty()) {
-            return;
-        }
-
+    Response textResponse(Status status, std::string content) {
         Debug(content);
-
-        std::string_view code = [](Response resp) {
-            switch (resp) {
-                case Response::Ok:           return "200 OK";
-                case Response::BadRequest:   return "400 Bad Request";
-                case Response::Unauthorized: return "401 Unauthorized";
-                case Response::Forbidden:    return "403 Forbidden";
-                case Response::NotFound:     return "404 Not Found";
-            }
-            throw std::logic_error("Unhandled case label");
-        }(response);
-
-        std::string message = std::format(
-            "HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            code, content.size(), content
-        );
-        socket.write(message.data(), static_cast<qint64>(message.size()));
+        return {
+            .status = status,
+            .contentType = "text/plain; charset=utf-8",
+            .body = std::move(content)
+        };
     }
 
-    void sendJSONResponse(QTcpSocket& socket, Response response, nlohmann::json payload) {
-        if (payload.empty()) {
-            return;
-        }
-
-        std::string_view code = [](Response resp) {
-            switch (resp) {
-                case Response::Ok:           return "200 OK";
-                case Response::BadRequest:   return "400 Bad Request";
-                case Response::Unauthorized: return "401 Unauthorized";
-                case Response::Forbidden:    return "403 Forbidden";
-                case Response::NotFound:     return "404 Not Found";
-            }
-            throw std::logic_error("Unhandled case label");
-        }(response);
-
-        std::string content = payload.dump();
-        std::string message = std::format(
-            "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n"
-            "Connection: close\r\n\r\n{}",
-            code, content.size(), content
-        );
-        socket.write(message.data(), static_cast<qint64>(message.size()));
-    }
-
-    constexpr HttpMethod parseMethod(std::string_view value) {
-        if (value == "POST")     { return HttpMethod::Post;    }
-        else if (value == "GET") { return HttpMethod::Get;     }
-        else                     { return HttpMethod::Unknown; }
+    Response jsonResponse(const nlohmann::json& payload) {
+        return {
+            .status = Status::Ok,
+            .contentType = "application/json",
+            .body = payload.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)
+        };
     }
 
     Endpoint parseEndpoint(std::string_view value) {
@@ -150,33 +107,76 @@ namespace {
         else                                 { return Endpoint::Unknown;            }
     }
 
-    std::optional<std::string> endpoint(QStringList tokens) {
-        if (tokens.size() >= 2) {
-            return tokens[1].toStdString();
+    // Returns whether the value of an Authorization header contains the expected
+    // credentials of the basic authentication scheme. The value has the form
+    // `Basic <credentials>`, where the name of the scheme is not case-sensitive
+    bool hasCredentials(std::string_view header, std::string_view credentials) {
+        const size_t space = header.find(' ');
+        if (space == std::string_view::npos) {
+            return false;
         }
-        else {
-            return std::nullopt;
-        }
-    }
 
-    std::optional<std::string> authorization(QStringList tokens) {
-        for (int i = 0; i < tokens.size() - 2; i++) {
-            std::string value = tokens[i].toStdString();
-            if ((value == "Authorization:") && (tokens[i + 1].toStdString() == "Basic")) {
-                return tokens[i + 2].toStdString();
+        const std::string_view scheme = header.substr(0, space);
+        std::string_view value = header.substr(space + 1);
+        while (!value.empty() && value.front() == ' ') {
+            value.remove_prefix(1);
+        }
+
+        const bool isBasic = std::ranges::equal(
+            scheme,
+            std::string_view("basic"),
+            [](char lhs, char rhs) {
+                return std::tolower(static_cast<unsigned char>(lhs)) == rhs;
             }
-        }
-        return std::nullopt;
+        );
+        return isBasic && value == credentials;
     }
 
-    std::map<std::string, std::string> parameters(const QString& query) {
+    std::map<std::string, std::string> parameters(const QUrlQuery& query) {
         std::map<std::string, std::string> res;
-        const QUrlQuery url = QUrlQuery(query);
         const QList<std::pair<QString, QString>> items =
-            url.queryItems(QUrl::FullyDecoded);
+            query.queryItems(QUrl::FullyDecoded);
         for (const std::pair<QString, QString>& item : items) {
             res[item.first.toStdString()] = item.second.toStdString();
         }
+        return res;
+    }
+
+    Request toRequest(const QHttpServerRequest& request) {
+        Request res;
+        switch (request.method()) {
+            case QHttpServerRequest::Method::Get:
+                res.method = Request::Method::Get;
+                break;
+            case QHttpServerRequest::Method::Post:
+                res.method = Request::Method::Post;
+                break;
+            default:
+                res.method = Request::Method::Other;
+                break;
+        }
+
+        res.path = request.url().path(QUrl::FullyDecoded).toStdString();
+
+        if (res.method == Request::Method::Get) {
+            res.parameters = parameters(request.query());
+        }
+        else if (res.method == Request::Method::Post) {
+            // The body is form-encoded, in which a space is written as '+' and a '+'
+            // itself is percent-encoded. QUrlQuery doesn't know about the former
+            QByteArray body = request.body();
+            body.replace('+', ' ');
+            res.parameters = parameters(QUrlQuery(QString::fromUtf8(body)));
+        }
+
+        const QHttpHeaders& headers = request.headers();
+        if (headers.contains(QHttpHeaders::WellKnownHeader::Authorization)) {
+            res.authorization = headers.value(
+                QHttpHeaders::WellKnownHeader::Authorization
+            ).toByteArray().toStdString();
+        }
+
+        res.isLoopback = request.remoteAddress().isLoopback();
         return res;
     }
 
@@ -205,8 +205,24 @@ namespace {
         const Cluster* c = ctroll::data::findCluster(cluster);
         const Program* p = ctroll::data::findProgram(program);
         const Program::Configuration* conf =
-            p != nullptr ? ctroll::data::findConfigurationForProgram(*p, configuration) : nullptr;
+            p != nullptr ?
+            ctroll::data::findConfigurationForProgram(*p, configuration) :
+            nullptr;
         return { c, p, conf };
+    }
+
+    // Returns the response for an invalid program info, or nothing if it is valid
+    std::optional<Response> validate(const ProgramInfo& pi) {
+        if (!pi.cluster) {
+            return textResponse(Status::BadRequest, "Cluster not found");
+        }
+        if (!pi.program) {
+            return textResponse(Status::BadRequest, "Program not found");
+        }
+        if (!pi.configuration) {
+            return textResponse(Status::BadRequest, "Configuration not found");
+        }
+        return std::nullopt;
     }
 } // namespace
 
@@ -225,226 +241,129 @@ RestConnectionHandler::RestConnectionHandler(QObject* parent, int port,
         ""
     )
 {
-    ::Log("Status", std::format("REST API listening on port: {}", port));
-
-    const bool success = _server.listen(QHostAddress::Any, static_cast<quint16>(port));
-    if (!success) {
-        ::Log("Error", std::format("Listening to REST API on port {} failed", port));
-        return;
-    }
-
-    connect(
-        &_server, &QTcpServer::newConnection,
-        this, &RestConnectionHandler::newConnectionEstablished
+    // No routes are registered, so every request ends up in this handler, which leaves
+    // the dispatching to `handleRequest`
+    _server.setMissingHandler(
+        this,
+        [this](const QHttpServerRequest& request, QHttpServerResponder& responder) {
+            const Response response = handleRequest(toRequest(request));
+            responder.sendResponse(QHttpServerResponse(
+                QByteArray::fromStdString(response.contentType),
+                QByteArray::fromStdString(response.body),
+                static_cast<QHttpServerResponder::StatusCode>(response.status)
+            ));
+        }
     );
-}
 
-void RestConnectionHandler::newConnectionEstablished() {
-    while (_server.hasPendingConnections()) {
-        QTcpSocket* socket = _server.nextPendingConnection();
-        Debug(std::format(
-            "New connection from {}", socket->peerAddress().toString().toStdString()
-        ));
+    // Listening only on the loopback addresses makes the API unreachable from other
+    // computers. Both addresses are needed as `localhost` might resolve to either
+    const std::vector<QHostAddress> addresses =
+        acceptOnlyLoopbackConnection ?
+        std::vector<QHostAddress>{
+            QHostAddress(QHostAddress::LocalHost),
+            QHostAddress(QHostAddress::LocalHostIPv6)
+        } :
+        std::vector<QHostAddress>{ QHostAddress(QHostAddress::Any) };
 
-        connect(
-            socket, &QTcpSocket::readyRead,
-            this, &RestConnectionHandler::handleNewConnection
-        );
-        connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
-    }
-}
+    for (const QHostAddress& address : addresses) {
+        const std::string addr = address.toString().toStdString();
 
-void RestConnectionHandler::handleNewConnection() {
-    QTcpSocket* socket = dynamic_cast<QTcpSocket*>(QObject::sender());
-    if (!socket) {
+        // The HTTP server takes ownership of the TCP server when binding to it
+        QTcpServer* server = new QTcpServer(this);
+        if (!server->listen(address, static_cast<quint16>(port)) ||
+            !_server.bind(server))
+        {
+            ::Log(
+                "Error",
+                std::format("Listening to REST API on {}:{} failed", addr, port)
+            );
+            delete server;
+            continue;
+        }
+
         ::Log(
-            "RestConnectionHandler::handleNewConnection",
-            "Received a message from an unexpected sender type"
+            "Status",
+            std::format("REST API listening on {}:{}", addr, server->serverPort())
         );
-        return;
-    }
-    Debug(std::format(
-        "Handling new message from {}", socket->peerAddress().toString().toStdString()
-    ));
-
-    // We don't support persistent connections, so every request gets exactly one
-    // response after which the connection is closed. Without closing, clients that wait
-    // for the server to end the connection would hang. `disconnectFromHost` flushes any
-    // pending writes before closing the socket
-    struct CloseOnExit {
-        QTcpSocket* s;
-        ~CloseOnExit() { s->disconnectFromHost(); }
-    } closeOnExit = { socket };
-
-    if (_acceptOnlyLoopbackConnection && !socket->peerAddress().isLoopback()) {
-        Debug("Rejecting due to not from a loopback");
-        return;
-    }
-
-    QString content = socket->readAll();
-    QStringList tokens = content.split(QRegularExpression("[ \r\n][ \r\n]*"));
-    if (tokens.empty()) {
-        sendResponse(*socket, Response::BadRequest, "Rejecting due to no payload");
-        return;
-    }
-
-    std::optional<std::string> authValue = authorization(tokens);
-    const bool wantsAuth = !_secret.empty();
-    const bool hasAuth = authValue.has_value();
-    const bool authCorrect = hasAuth && (*authValue == _secret);
-    if (wantsAuth && (!(hasAuth && authCorrect))) {
-        // We only want to check if we actually want authorization. If so we only want to
-        // proceed if we have authorization and if it is correct
-        sendResponse(
-            *socket,
-            Response::Unauthorized,
-            "Rejecting due to bad authorization"
-        );
-        return;
-    }
-
-    HttpMethod method = parseMethod(tokens[0].toStdString());
-    if (method == HttpMethod::Unknown) {
-        sendResponse(
-            *socket,
-            Response::BadRequest,
-            "Rejecting due to unknown HTTP method"
-        );
-        return;
-    }
-
-    Endpoint endPoint = Endpoint::Unknown;
-    std::optional<std::string> endpointValue = endpoint(tokens);
-    std::map<std::string, std::string> params;
-    if (method == HttpMethod::Get && endpointValue.has_value()) {
-        const QString endPointStr = QString::fromStdString(*endpointValue);
-        const qsizetype idx = endPointStr.indexOf('?');
-        const QString path =
-            idx == -1 ? endPointStr : endPointStr.left(idx);
-        endPoint = parseEndpoint(QUrl::fromPercentEncoding(path.toUtf8()).toStdString());
-        if (idx != -1) {
-            params = parameters(endPointStr.mid(idx + 1));
-        }
-    }
-    else if (method == HttpMethod::Post) {
-        params = parameters(tokens.back());
-        if (endpointValue.has_value()) {
-            endPoint = parseEndpoint(*endpointValue);
-        }
-    }
-
-    if (endPoint == Endpoint::Unknown) {
-        sendResponse(*socket, Response::NotFound, "No endpoint found");
-        return;
-    }
-
-    //
-    // Handle message
-    if (endPoint == Endpoint::StartProgram) {
-        ProgramInfo pi = extractProgramInfo(params);
-        if (!pi.cluster) {
-            sendResponse(*socket, Response::BadRequest, "Cluster not found");
-            return;
-        }
-        if (!pi.program) {
-            sendResponse(*socket, Response::BadRequest, "Program not found");
-            return;
-        }
-        if (!pi.configuration) {
-            sendResponse(*socket, Response::BadRequest, "Configuration not found");
-            return;
-        }
-
-        handleStartProgramMessage(*socket, *pi.cluster, *pi.program, *pi.configuration);
-    }
-    else if (endPoint == Endpoint::StopProgram) {
-        ProgramInfo pi = extractProgramInfo(params);
-        if (!pi.cluster) {
-            sendResponse(*socket, Response::BadRequest, "Cluster not found");
-            return;
-        }
-        if (!pi.program) {
-            sendResponse(*socket, Response::BadRequest, "Program not found");
-            return;
-        }
-        if (!pi.configuration) {
-            sendResponse(*socket, Response::BadRequest, "Configuration not found");
-            return;
-        }
-
-        handleStopProgramMessage(*socket, *pi.cluster, *pi.program, *pi.configuration);
-    }
-    else if (endPoint == Endpoint::StartCustomProgram) {
-        if (!_hasCustomProgramAPI) {
-            sendResponse(*socket, Response::Forbidden, "No program found");
-            return;
-        }
-
-        constexpr const char* KeyCluster = "cluster";
-        constexpr const char* KeyNode = "node";
-        constexpr const char* KeyExecutable = "executable";
-        constexpr const char* KeyWorkingDir = "workingDir";
-        constexpr const char* KeyArguments = "arguments";
-
-
-        const bool hasCluster = params.contains(KeyCluster);
-        const bool hasNode = params.contains(KeyNode);
-        const bool hasExecutable = params.contains(KeyExecutable);
-        const bool hasWorkingDir = params.contains(KeyWorkingDir);
-        const bool hasArguments = params.contains(KeyArguments);
-
-        if (!(hasCluster || hasNode) || !hasExecutable) {
-            sendResponse(*socket, Response::BadRequest, "Missing parameters");
-            return;
-        }
-
-        const std::string exec = params[KeyExecutable];
-        const std::string workingDir = hasWorkingDir ? params[KeyWorkingDir] : "";
-        const std::string arguments = hasArguments ? params[KeyArguments] : "";
-
-
-        if (hasCluster) {
-            const Cluster* c = data::findCluster(params[KeyCluster]);
-            if (!c) {
-                sendResponse(*socket, Response::BadRequest, "Could not find cluster");
-                return;
-            }
-
-            handleStartCustomProgramMessage(*socket, *c, exec, workingDir, arguments);
-        }
-        else if (hasNode) {
-            const Node* n = data::findNode(params[KeyNode]);
-            if (!n) {
-                sendResponse(*socket, Response::BadRequest, "Could not find node");
-                return;
-            }
-
-            handleStartCustomProgramMessage(*socket, *n, exec, workingDir, arguments);
-        }
-        else {
-            throw std::logic_error("Shouldn't get here");
-        }
-    }
-    else if (endPoint == Endpoint::InfoProgram) {
-        handleProgramInfoMessage(*socket);
-    }
-    else if (endPoint == Endpoint::InfoCluster) {
-        handleClusterInfoMessage(*socket);
-    }
-    else if (endPoint == Endpoint::InfoNode) {
-        handleNodeInfoMessage(*socket);
-    }
-    else if (endPoint == Endpoint::InfoApi) {
-        handleApiInfoMessage(*socket);
-    }
-    else {
-        sendResponse(*socket, Response::BadRequest, "No endpoint method found");
     }
 }
 
-void RestConnectionHandler::handleStartProgramMessage(QTcpSocket& socket,
-                                                      const Cluster& cluster,
-                                                      const Program& program,
+RestConnectionHandler::Response RestConnectionHandler::handleRequest(
+                                                                   const Request& request)
+{
+    Debug(std::format("Handling request for {}", request.path));
+
+    if (_acceptOnlyLoopbackConnection && !request.isLoopback) {
+        // This can't normally happen, as the server only listens on the loopback
+        // addresses in this case
+        return textResponse(
+            Status::Forbidden,
+            "Rejecting connection that does not come from this computer"
+        );
+    }
+
+    // We only want to check if we actually want authorization. If so we only want to
+    // proceed if we have authorization and if it is correct
+    const bool wantsAuth = !_secret.empty();
+    const bool authCorrect =
+        request.authorization.has_value() &&
+        hasCredentials(*request.authorization, _secret);
+    if (wantsAuth && !authCorrect) {
+        return textResponse(Status::Unauthorized, "Rejecting due to bad authorization");
+    }
+
+    if (request.method == Request::Method::Other) {
+        return textResponse(Status::BadRequest, "Rejecting due to unknown HTTP method");
+    }
+
+    const std::map<std::string, std::string>& params = request.parameters;
+    switch (parseEndpoint(request.path)) {
+        case Endpoint::StartProgram:
+        {
+            const ProgramInfo pi = extractProgramInfo(params);
+            if (std::optional<Response> error = validate(pi);  error.has_value()) {
+                return *error;
+            }
+            return handleStartProgramMessage(*pi.cluster, *pi.program, *pi.configuration);
+        }
+        case Endpoint::StopProgram:
+        {
+            const ProgramInfo pi = extractProgramInfo(params);
+            if (std::optional<Response> error = validate(pi);  error.has_value()) {
+                return *error;
+            }
+            return handleStopProgramMessage(*pi.cluster, *pi.program, *pi.configuration);
+        }
+        case Endpoint::StartCustomProgram:
+            if (!_hasCustomProgramAPI) {
+                return textResponse(Status::Forbidden, "No program found");
+            }
+            return handleStartCustomProgramMessage(params);
+        case Endpoint::InfoProgram:
+            return handleProgramInfoMessage();
+        case Endpoint::InfoCluster:
+            return handleClusterInfoMessage();
+        case Endpoint::InfoNode:
+            return handleNodeInfoMessage();
+        case Endpoint::InfoApi:
+            return handleApiInfoMessage();
+        case Endpoint::Unknown:
+            return textResponse(Status::NotFound, "No endpoint found");
+    }
+    throw std::logic_error("Unhandled case label");
+}
+
+std::vector<std::pair<QHostAddress, quint16>> RestConnectionHandler::listeners() const {
+    std::vector<std::pair<QHostAddress, quint16>> res;
+    for (const QTcpServer* server : _server.servers()) {
+        res.emplace_back(server->serverAddress(), server->serverPort());
+    }
+    return res;
+}
+
+RestConnectionHandler::Response RestConnectionHandler::handleStartProgramMessage(
+                                                    const Cluster& cluster,
+                                                    const Program& program,
                                               const Program::Configuration& configuration)
 {
     std::string message = std::format(
@@ -454,12 +373,12 @@ void RestConnectionHandler::handleStartProgramMessage(QTcpSocket& socket,
     Log(message);
 
     emit startProgram(cluster.id, program.id, configuration.id);
-    sendResponse(socket, Response::Ok, message);
+    return textResponse(Status::Ok, message);
 }
 
-void RestConnectionHandler::handleStopProgramMessage(QTcpSocket& socket,
-                                                     const Cluster& cluster,
-                                                     const Program& program,
+RestConnectionHandler::Response RestConnectionHandler::handleStopProgramMessage(
+                                                    const Cluster& cluster,
+                                                    const Program& program,
                                               const Program::Configuration& configuration)
 {
     std::string message = std::format(
@@ -469,48 +388,70 @@ void RestConnectionHandler::handleStopProgramMessage(QTcpSocket& socket,
     Log(message);
 
     emit stopProgram(cluster.id, program.id, configuration.id);
-    sendResponse(socket, Response::Ok, message);
+    return textResponse(Status::Ok, message);
 }
 
-void RestConnectionHandler::handleStartCustomProgramMessage(QTcpSocket& socket,
-                                                            const Cluster& cluster,
-                                                            std::string executable,
-                                                            std::string workingDir,
-                                                            std::string arguments)
+RestConnectionHandler::Response RestConnectionHandler::handleStartCustomProgramMessage(
+                                                 std::map<std::string, std::string> params)
 {
-    std::string message = std::format(
-        "Received command to start {} {} in {} on cluster {}",
-        executable, arguments, workingDir, cluster.name
-    );
-    Log(message);
+    constexpr const char* KeyCluster = "cluster";
+    constexpr const char* KeyNode = "node";
+    constexpr const char* KeyExecutable = "executable";
+    constexpr const char* KeyWorkingDir = "workingDir";
+    constexpr const char* KeyArguments = "arguments";
 
-    for (const std::string& node : cluster.nodes) {
-        const Node* n = data::findNode(node);
-        assert(n);
+    const bool hasCluster = params.contains(KeyCluster);
+    const bool hasNode = params.contains(KeyNode);
+    const bool hasExecutable = params.contains(KeyExecutable);
 
-        emit startCustomProgram(n->id, executable, workingDir, arguments);
+    if (!(hasCluster || hasNode) || !hasExecutable) {
+        return textResponse(Status::BadRequest, "Missing parameters");
     }
 
-    sendResponse(socket, Response::Ok, message);
+    const std::string exec = params[KeyExecutable];
+    const std::string workingDir = params.contains(KeyWorkingDir) ?
+        params[KeyWorkingDir] : "";
+    const std::string arguments = params.contains(KeyArguments) ?
+        params[KeyArguments] : "";
+
+    if (hasCluster) {
+        const Cluster* c = data::findCluster(params[KeyCluster]);
+        if (!c) {
+            return textResponse(Status::BadRequest, "Could not find cluster");
+        }
+
+        std::string message = std::format(
+            "Received command to start {} {} in {} on cluster {}",
+            exec, arguments, workingDir, c->name
+        );
+        Log(message);
+
+        for (const std::string& node : c->nodes) {
+            const Node* n = data::findNode(node);
+            assert(n);
+
+            emit startCustomProgram(n->id, exec, workingDir, arguments);
+        }
+        return textResponse(Status::Ok, message);
+    }
+    else {
+        const Node* n = data::findNode(params[KeyNode]);
+        if (!n) {
+            return textResponse(Status::BadRequest, "Could not find node");
+        }
+
+        std::string message = std::format(
+            "Received command to start {} {} in {} on node {}",
+            exec, arguments, workingDir, n->name
+        );
+        Log(message);
+
+        emit startCustomProgram(n->id, exec, workingDir, arguments);
+        return textResponse(Status::Ok, message);
+    }
 }
 
-void RestConnectionHandler::handleStartCustomProgramMessage(QTcpSocket& socket,
-                                                            const Node& node,
-                                                            std::string executable,
-                                                            std::string workingDir,
-                                                            std::string arguments)
-{
-    std::string message = std::format(
-        "Received command to start {} {} in {} on node {}",
-        executable, arguments, workingDir, node.name
-    );
-    Log(message);
-
-    emit startCustomProgram(node.id, executable, workingDir, arguments);
-    sendResponse(socket, Response::Ok, message);
-}
-
-void RestConnectionHandler::handleProgramInfoMessage(QTcpSocket& socket) {
+RestConnectionHandler::Response RestConnectionHandler::handleProgramInfoMessage() {
     Debug("Received command to send programs info message");
 
     std::vector<const Program*> programs = data::programs();
@@ -528,15 +469,14 @@ void RestConnectionHandler::handleProgramInfoMessage(QTcpSocket& socket) {
         for (const Program::Cluster& cluster : program->clusters) {
             const Cluster* c = data::findCluster(cluster.name);
             p["clusters"].push_back(c->name);
-
         }
         result.push_back(p);
     }
 
-    sendJSONResponse(socket, Response::Ok, result);
+    return jsonResponse(result);
 }
 
-void RestConnectionHandler::handleClusterInfoMessage(QTcpSocket& socket) {
+RestConnectionHandler::Response RestConnectionHandler::handleClusterInfoMessage() {
     Debug("Received command to send clusters info message");
 
     std::vector<const Cluster*> clusters = data::clusters();
@@ -558,10 +498,10 @@ void RestConnectionHandler::handleClusterInfoMessage(QTcpSocket& socket) {
         }
     }
 
-    sendJSONResponse(socket, Response::Ok, result);
+    return jsonResponse(result);
 }
 
-void RestConnectionHandler::handleNodeInfoMessage(QTcpSocket& socket) {
+RestConnectionHandler::Response RestConnectionHandler::handleNodeInfoMessage() {
     Debug("Received command to send nodes info message");
 
     std::vector<const Node*> nodes = data::nodes();
@@ -574,10 +514,10 @@ void RestConnectionHandler::handleNodeInfoMessage(QTcpSocket& socket) {
         result.push_back(n);
     }
 
-    sendJSONResponse(socket, Response::Ok, result);
+    return jsonResponse(result);
 }
 
-void RestConnectionHandler::handleApiInfoMessage(QTcpSocket& socket) {
+RestConnectionHandler::Response RestConnectionHandler::handleApiInfoMessage() {
     Debug("Received command to send API info message");
 
     nlohmann::json result;
@@ -645,7 +585,7 @@ void RestConnectionHandler::handleApiInfoMessage(QTcpSocket& socket) {
         { "description", "Gets information about the available nodes" }
     });
 
-    sendJSONResponse(socket, Response::Ok, result);
+    return jsonResponse(result);
 }
 
 } // namespace ctroll
