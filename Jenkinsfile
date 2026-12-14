@@ -23,25 +23,37 @@ parallel tools: {
   } // node('tools')
 },
 windows_msvc: { // windows/build(msvc)
-  if (env.USE_BUILD_OS_WINDOWS == "true") {
-    node("windows") {
-      stage("windows-msvc/scm") {
-        deleteDir();
-        checkout scm
-      }
-      stage("windows-msvc/build") {
-        cmakeBuild([
-          buildDir: "build",
-          installation: "InSearchPath",
-          cmakeArgs: "--preset windows-msvc",
-          steps: [[ args: "-- /nologo /m:6", withCmake: true ]]
-        ])
-        recordIssues(
-          id: "windows-msvc",
-          tool: msBuild()
+  node("windows") {
+    stage("windows-msvc/scm") {
+      deleteDir();
+      checkout scm
+    }
+    stage("windows-msvc/build") {
+      cmakeBuild([
+        buildDir: "build",
+        installation: "InSearchPath",
+        cmakeArgs: "--preset windows-msvc",
+        steps: [[ args: "--config Debug -- /nologo /m:6", withCmake: true ]]
+      ])
+      recordIssues(
+        id: "windows-msvc",
+        tool: msBuild()
+      )
+    }
+    stage("windows-msvc/test") {
+      // The results are recorded even if tests fail, so that the failing tests show up in
+      // Jenkins. The relative path of the JUnit file is resolved against the build
+      // directory
+      try {
+        bat(
+          script: "ctest --preset debug --output-junit ctest-results.xml",
+          label: "Run unit tests"
         )
       }
-      cleanWs()
-    } // node('windows')
-  }
+      finally {
+        junit(testResults: "build/ctest-results.xml", allowEmptyResults: true)
+      }
+    }
+    cleanWs()
+  } // node('windows')
 }
