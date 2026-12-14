@@ -133,6 +133,7 @@ add_executable(UnitTest
 
   # Communication
   test_jsonsocket.cpp
+  test_messageframer.cpp
 
   # Tray
   test_outputdecoder.cpp

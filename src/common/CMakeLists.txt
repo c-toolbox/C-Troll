@@ -55,6 +55,7 @@ set(HEADER_FILES
   include/logconfiguration.h
   include/logging.h
   include/luaload.h
+  include/messageframer.h
   include/messages.h
   include/node.h
   include/commandlineparsing.h
@@ -86,6 +87,7 @@ set(SOURCE_FILES
   src/logconfiguration.cpp
   src/logging.cpp
   src/luaload.cpp
+  src/messageframer.cpp
   src/node.cpp
   src/commandlineparsing.cpp
   src/program.cpp

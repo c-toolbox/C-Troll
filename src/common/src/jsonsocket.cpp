@@ -36,7 +36,7 @@
 
 #include "logging.h"
 #include <QNetworkProxy>
-#include <algorithm>
+#include <string_view>
 
 namespace {
     void Debug(std::string msg) {
@@ -51,12 +51,20 @@ JsonSocket::JsonSocket(std::unique_ptr<QTcpSocket> socket)
     , _socket(std::move(socket))
 {
     connect(_socket.get(), &QTcpSocket::readyRead, this, &JsonSocket::readToBuffer);
+
+    // Data that was left over from a previous connection must not be combined with the
+    // data of a new connection
+    connect(
+        _socket.get(), &QTcpSocket::disconnected,
+        this, [this]() { _framer.reset(); }
+    );
     connect(_socket.get(), &QTcpSocket::disconnected, this, &JsonSocket::disconnected);
     _socket->setProxy(QNetworkProxy::NoProxy);
 }
 
 void JsonSocket::connectToHost(const std::string& host, int port) {
     Debug(std::format("Connecting to {}:{}", host, port));
+    _framer.reset();
     _socket->connectToHost(QString::fromStdString(host), static_cast<quint16>(port));
 }
 
@@ -77,6 +85,17 @@ void JsonSocket::write(const nlohmann::json& jsonDocument) {
         false,
         nlohmann::json::error_handler_t::replace
     );
+    if (jsonText.size() > MessageFramer::MaxPayloadSize) {
+        // The receiver would close the connection, so the message is dropped instead
+        ::Log(
+            "JsonSocket",
+            std::format(
+                "Dropping message of {} bytes as it exceeds the maximum size of {} bytes",
+                jsonText.size(), MessageFramer::MaxPayloadSize
+            )
+        );
+        return;
+    }
     const std::string msg = std::format("{}#{}", jsonText.size(), jsonText);
 
     const qint64 res = _socket->write(msg.data(), static_cast<qint64>(msg.size()));
@@ -87,87 +106,36 @@ void JsonSocket::write(const nlohmann::json& jsonDocument) {
 }
 
 void JsonSocket::readToBuffer() {
-    try {
-        const QByteArray incomingData = _socket->readAll();
+    const QByteArray incomingData = _socket->readAll();
+    std::vector<nlohmann::json> messages = _framer.append(
+        std::string_view(incomingData.data(), static_cast<size_t>(incomingData.size()))
+    );
 
-        // A message can be split across multiple packages, so the new data has to be
-        // appended to whatever is left over from the previous read
-        _buffer.insert(_buffer.end(), incomingData.begin(), incomingData.end());
-
-        parseBuffer();
-    }
-    catch (const std::exception&) {
-        ::Log("JsonSocket::readToBuffer", "Caught exception when trying to read buffer");
-        ::Log("JsonSocket::readToBuffer (Buffer Size", std::to_string(_buffer.size()));
-        ::Log("JsonSocket::readToBuffer (payload size)", std::to_string(_payloadSize));
-    }
-}
-
-void JsonSocket::parseBuffer() {
-    // A single read might contain any number of messages, so we keep extracting messages
-    // until the buffer only holds an incomplete one
-    while (true) {
-        // If it is the first package to arrive, we extract the expected length of the
-        // message
-        if (_payloadSize == -1) {
-            const auto it = std::ranges::find(_buffer, '#');
-            if (it == _buffer.end()) {
-                // The header has not been fully received yet
-                return;
-            }
-
-            const std::string sizeString = std::string(_buffer.begin(), it);
-            _buffer.erase(_buffer.begin(), it + 1);
-
-            int payloadSize = -1;
-            try {
-                size_t nCharacters = 0;
-                payloadSize = std::stoi(sizeString, &nCharacters);
-                if (nCharacters != sizeString.size() || payloadSize < 0) {
-                    payloadSize = -1;
-                }
-            }
-            catch (const std::exception&) {
-                payloadSize = -1;
-            }
-
-            if (payloadSize == -1) {
-                // The header is malformed, so we drop it and try to resynchronize on the
-                // next header separator rather than discarding the remaining messages
-                ::Log(
-                    "JsonSocket::parseBuffer",
-                    std::format("Received invalid message header '{}'", sizeString)
-                );
-                continue;
-            }
-
-            _payloadSize = payloadSize;
-        }
-
-        if (_payloadSize > static_cast<int>(_buffer.size())) {
-            // The payload has not been fully received yet
-            return;
-        }
-
-        const std::string json = std::string(
-            _buffer.begin(),
-            _buffer.begin() + _payloadSize
-        );
-        _buffer.erase(_buffer.begin(), _buffer.begin() + _payloadSize);
-        _payloadSize = -1;
-
+    for (nlohmann::json& message : messages) {
+        // An exception from one of the receivers must neither leak into the event loop
+        // nor prevent the remaining messages from being handled
         try {
-            nlohmann::json message = nlohmann::json::parse(json);
             emit messageReceived(std::move(message));
         }
-        catch (const std::exception&) {
-            // Only the offending message is dropped; the framing stays intact so any
-            // following message can still be parsed
+        catch (const std::exception& e) {
             ::Log(
-                "JsonSocket::parseBuffer",
-                std::format("Error parsing message '{}'", json)
+                "JsonSocket",
+                std::format("Caught exception while handling a message: {}", e.what())
             );
         }
+    }
+
+    if (_framer.hasFailed()) {
+        // The remote side sent a message that exceeds the size limits, so nothing that
+        // it sends afterwards can be trusted to be framed correctly
+        ::Log(
+            "JsonSocket",
+            std::format(
+                "Closing the connection to {} after receiving an invalid message",
+                peerAddress()
+            )
+        );
+        _socket->abort();
     }
 }
 

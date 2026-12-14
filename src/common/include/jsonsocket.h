@@ -37,6 +37,7 @@
 
 #include <QObject>
 
+#include "messageframer.h"
 #include <QTcpSocket>
 #include <nlohmann/json.hpp>
 #include <memory>
@@ -47,9 +48,10 @@ namespace common {
 
 /**
  * This socket handles connections that transmit entire JSON messages. Individual packages
- * are cached. When a complete JSON object is received the readyRead signal is emitted,
- * after which the JSON object is available through the read method. Similarly, the
- * write method will transmit a JSON object through the socket to the receiver.
+ * are cached. When a complete JSON object is received, the messageReceived signal is
+ * emitted. Similarly, the write method will transmit a JSON object through the socket to
+ * the receiver. See MessageFramer for the format of the messages. If the remote side
+ * sends a message that exceeds the size limits, the connection is closed.
  */
 class JsonSocket : public QObject {
 Q_OBJECT
@@ -72,11 +74,9 @@ signals:
 
 private:
     void readToBuffer();
-    void parseBuffer();
 
     std::unique_ptr<QTcpSocket> _socket;
-    std::vector<char> _buffer;
-    int _payloadSize = -1;
+    MessageFramer _framer;
 };
 
 } // namespace common

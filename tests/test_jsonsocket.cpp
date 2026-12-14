@@ -40,8 +40,87 @@
 #include <QTcpSocket>
 #include <memory>
 #include <string>
+#include <vector>
 
+using namespace std::chrono_literals;
+using test::processEventsFor;
 using test::waitUntil;
+
+namespace {
+    // A JsonSocket that is connected to a plain socket on the other side, through which
+    // the tests send raw data
+    struct Connection {
+        Connection() {
+            REQUIRE(server.listen(QHostAddress::LocalHost, 0));
+            QObject::connect(
+                &socket, &common::JsonSocket::messageReceived,
+                [this](nlohmann::json message) { received.push_back(std::move(message)); }
+            );
+        }
+
+        // Connects the JsonSocket to the server and returns the other side of the
+        // connection
+        std::unique_ptr<QTcpSocket> connect() {
+            socket.connectToHost("127.0.0.1", server.serverPort());
+            REQUIRE(waitUntil([&]() {
+                return socket.state() == QTcpSocket::ConnectedState &&
+                       server.hasPendingConnections();
+            }));
+            return std::unique_ptr<QTcpSocket>(server.nextPendingConnection());
+        }
+
+        QTcpServer server;
+        common::JsonSocket socket = common::JsonSocket(std::make_unique<QTcpSocket>());
+        std::vector<nlohmann::json> received;
+    };
+} // namespace
+
+TEST_CASE("JsonSocket: Messages are received", "[JsonSocket]") {
+    Connection connection;
+    std::unique_ptr<QTcpSocket> peer = connection.connect();
+
+    // The second message is split across two writes
+    peer->write("7#{\"a\":1}7#{\"a\"");
+    peer->flush();
+    processEventsFor(std::chrono::milliseconds(100));
+    peer->write(":2}");
+
+    REQUIRE(waitUntil([&]() { return connection.received.size() == 2; }));
+    CHECK(connection.received[0]["a"] == 1);
+    CHECK(connection.received[1]["a"] == 2);
+}
+
+TEST_CASE("JsonSocket: Oversized message closes the connection", "[JsonSocket]") {
+    Connection connection;
+    std::unique_ptr<QTcpSocket> peer = connection.connect();
+
+    peer->write("99999999#");
+    REQUIRE(waitUntil([&]() {
+        return connection.socket.state() == QTcpSocket::UnconnectedState;
+    }));
+    CHECK(connection.received.empty());
+}
+
+TEST_CASE("JsonSocket: Data of a previous connection is discarded", "[JsonSocket]") {
+    Connection connection;
+    std::unique_ptr<QTcpSocket> first = connection.connect();
+
+    // The connection ends in the middle of a message
+    first->write("10#{\"a\"");
+    first->flush();
+    processEventsFor(std::chrono::milliseconds(200));
+    first->disconnectFromHost();
+    REQUIRE(waitUntil([&]() {
+        return connection.socket.state() == QTcpSocket::UnconnectedState;
+    }));
+
+    // The first message of the new connection must not be treated as the rest of the
+    // old message
+    std::unique_ptr<QTcpSocket> second = connection.connect();
+    second->write("2#{}");
+    REQUIRE(waitUntil([&]() { return connection.received.size() == 1; }, 2s));
+    CHECK(connection.received[0] == nlohmann::json::object());
+}
 
 TEST_CASE("JsonSocket: Invalid UTF-8 is replaced when writing", "[JsonSocket]") {
     QTcpServer server;
