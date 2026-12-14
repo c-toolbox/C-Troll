@@ -34,6 +34,16 @@
 
 cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 
+# Everyone reads prebuilt dependencies from the binary cache, but only those who have a
+# VCPKG_CACHE_TOKEN upload to it. This also has to happen before the first project() call
+# since vcpkg's toolchain file runs `vcpkg install` with the environment of this process
+set(OPENSPACE_VCPKG_CACHE "http,https://vcpkg.openspaceproject.com/cache/{sha}")
+if (NOT "$ENV{VCPKG_CACHE_TOKEN}" STREQUAL "")
+  set(ENV{VCPKG_BINARY_SOURCES} "default;${OPENSPACE_VCPKG_CACHE},readwrite,Authorization: Bearer $ENV{VCPKG_CACHE_TOKEN}")
+else ()
+  set(ENV{VCPKG_BINARY_SOURCES} "default;${OPENSPACE_VCPKG_CACHE},read")
+endif ()
+
 project(C-Troll VERSION 3.0.0)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin)
