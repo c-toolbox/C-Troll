@@ -252,7 +252,9 @@ int main(int argc, char** argv) {
     // The MainWindow owning the logging function and the Qt message handler is gone by
     // now, so any further message would access a destroyed object
     common::Log::ref()->setLoggingFunction(
-        [](std::string msg) { std::cout << msg << '\n'; }
+        [](const common::LogEntry& entry) {
+            std::cout << common::toString(entry) << '\n';
+        }
     );
     qInstallMessageHandler(nullptr);
 

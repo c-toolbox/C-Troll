@@ -153,10 +153,11 @@ void ClusterConnectionHandler::handleSocketStateChange(Node::ID nodeId,
         return;
     }
 
-    Log(std::format(
-        "Socket State Change [{}:{}]",
-        node->ipAddress, node->port), std::string(stateToString(state)
-    ));
+    Log(
+        std::format("Socket State Change [{}:{}]", node->ipAddress, node->port),
+        std::string(stateToString(state)),
+        node->name
+    );
 
     if (state == QAbstractSocket::SocketState::ConnectedState) {
         data::setNodeConnecting(nodeId, true);
@@ -198,7 +199,7 @@ void ClusterConnectionHandler::handleMessage(nlohmann::json message, Node::ID no
         "Received [{}:{} ({})]",
         sender->ipAddress, sender->port, sender->name
     );
-    Debug(std::move(cat), std::move(content));
+    Debug(std::move(cat), std::move(content), sender->name);
 #endif // QT_DEBUG
 
     if (common::isValidMessage<common::ProcessStatusMessage>(message)) {
@@ -243,7 +244,11 @@ void ClusterConnectionHandler::handleMessage(nlohmann::json message, Node::ID no
         std::vector<const Cluster*> clusters = data::findClusterForNode(*sender);
 
         for (const Cluster* c : clusters) {
-            Log(std::format("Received [{} / {}]", c->name, sender->name), message.dump());
+            Log(
+                std::format("Received [{} / {}]", c->name, sender->name),
+                message.dump(),
+                sender->name
+            );
         }
     }
 }
@@ -253,7 +258,8 @@ void ClusterConnectionHandler::sendMessage(const Node& node, nlohmann::json msg)
 
     Log(
         std::format("Sending [{}:{} ({})]", node.ipAddress, node.port, node.name),
-        msg.dump()
+        msg.dump(),
+        node.name
     );
     const auto it = _sockets.find(node.id);
     if (it == _sockets.end()) {

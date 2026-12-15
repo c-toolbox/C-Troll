@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         "tray",
         config.logFile,
         logDebug,
-        [&mw](std::string msg) { mw.log(std::move(msg)); }
+        [&mw](const common::LogEntry& entry) { mw.log(entry); }
     );
     Log("Config", std::format("Finished loading configuration file '{}'", cfg));
 

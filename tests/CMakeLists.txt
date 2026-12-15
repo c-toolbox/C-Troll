@@ -137,6 +137,9 @@ add_executable(UnitTest
   test_jsonsocket.cpp
   test_messageframer.cpp
 
+  # Logging
+  test_logging.cpp
+
   # C-Troll
   test_restconnectionhandler.cpp
 

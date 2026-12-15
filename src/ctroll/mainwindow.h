@@ -102,7 +102,7 @@ private:
     void shutdownNode(Node::ID id) const;
     void shutdownNodes(Cluster::ID id) const;
 
-    void log(std::string msg);
+    void log(const common::LogEntry& entry);
 
     programs::ProgramsWidget* _programWidget = nullptr;
     programs::FavoritesWidget* _favoritesWidget = nullptr;

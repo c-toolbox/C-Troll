@@ -37,12 +37,14 @@
 
 #include <QWidget>
 
+#include "logging.h"
 #include "processhandler.h"
 #include <map>
 #include <string>
 
 class QLabel;
-class QTextEdit;
+
+namespace common { class LogView; }
 
 namespace tray {
 
@@ -52,7 +54,7 @@ public:
     CentralWidget();
 
     void setPort(int port);
-    void log(std::string msg);
+    void log(const common::LogEntry& entry);
 
     bool hasConnections() const;
 
@@ -74,7 +76,7 @@ private:
     void updateLabel(ConnectionInfo& ci);
 
 
-    QTextEdit* _messageBox = nullptr;
+    common::LogView* _messageBox = nullptr;
     QLabel* _portLabel = nullptr;
 
     QLayout* _connectionsLayout = nullptr;

@@ -35,10 +35,10 @@
 #include "centralwidget.h"
 
 #include "logging.h"
+#include "logview.h"
 #include "version.h"
 #include <QGroupBox>
 #include <QLabel>
-#include <QTextEdit>
 #include <QVBoxLayout>
 
 namespace {
@@ -53,7 +53,7 @@ CentralWidget::CentralWidget() {
     QLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    _messageBox = new QTextEdit;
+    _messageBox = new common::LogView;
     layout->addWidget(_messageBox);
 
     QGroupBox* connectionsWidget = new QGroupBox("Connected controllers");
@@ -71,9 +71,8 @@ void CentralWidget::setPort(int port) {
     _portLabel->setText(QString::fromStdString(std::format("Port: {}", port)));
 }
 
-void CentralWidget::log(std::string msg) {
-    _messageBox->append(QString::fromStdString(msg));
-    _messageBox->ensureCursorVisible();
+void CentralWidget::log(const common::LogEntry& entry) {
+    _messageBox->appendEntry(entry);
 }
 
 bool CentralWidget::hasConnections() const {

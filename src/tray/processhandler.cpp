@@ -76,6 +76,14 @@ namespace {
         ::Log("ProcessHandler", std::move(msg));
     }
 
+    void LogReceived(const std::string& peer, const nlohmann::json& message) {
+        ::Log(
+            "ProcessHandler",
+            std::format("Received [{}]: {}", peer, message.dump()),
+            peer
+        );
+    }
+
     // The maximum number of bytes of output that is sent in a single message
     constexpr size_t MaxOutputMessageSize = 1024 * 1024;
 
@@ -138,7 +146,7 @@ void ProcessHandler::handleSocketMessage(const nlohmann::json& message,
         Debug("Parsing base message");
         if (common::isValidMessage<common::StartCommandMessage>(message)) {
             common::StartCommandMessage command = message;
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             // The ids are unique, so a process with the same id can only exist if the
             // same command was received twice, in which case the process is already
@@ -156,27 +164,27 @@ void ProcessHandler::handleSocketMessage(const nlohmann::json& message,
         }
         else if (common::isValidMessage<common::ExitCommandMessage>(message)) {
             common::ExitCommandMessage command = message;
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             exitProcess(command.id);
         }
         else if (common::isValidMessage<common::KillAllMessage>(message)) {
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             killAllProcesses();
         }
         else if (common::isValidMessage<common::KillTrayMessage>(message)) {
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             emit closeApplication();
         }
         else if (common::isValidMessage<common::RestartNodeMessage>(message)) {
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             QProcess::startDetached("shutdown", { "/r", "/t", "0" });
         }
         else if (common::isValidMessage<common::ShutdownNodeMessage>(message)) {
-            Log(std::format("Received [{}]: {}", peer, message.dump()));
+            LogReceived(peer, message);
 
             QProcess::startDetached("shutdown", { "/s", "/t", "0" });
         }

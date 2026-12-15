@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
 
     qInstallMessageHandler(QtLogFunction);
 
-    common::Log::initialize("editor", false, logDebug, [](const std::string&) {});
+    common::Log::initialize("editor", false, logDebug, [](const common::LogEntry&) {});
 
     QApplication app = QApplication(argc, argv);
     app.setWindowIcon(QIcon(":/images/editor.png"));

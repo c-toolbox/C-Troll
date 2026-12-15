@@ -127,7 +127,7 @@ void SocketHandler::sendMessage(const nlohmann::json& message, bool printMessage
     for (common::JsonSocket* jsonSocket : _sockets) {
         std::string peer = jsonSocket->peerAddress();
         if (printMessage) {
-            Log(std::format("Sending [{}]", peer), message.dump());
+            Log(std::format("Sending [{}]", peer), message.dump(), peer);
         }
         jsonSocket->write(message);
     }
@@ -140,7 +140,11 @@ void SocketHandler::disconnected(common::JsonSocket* socket) {
     if (ptr != _sockets.end()) {
         (*ptr)->deleteLater();
         _sockets.erase(ptr);
-        Log("Status", std::format("Socket from {} disconnected", socket->peerAddress()));
+        Log(
+            "Status",
+            std::format("Socket from {} disconnected", socket->peerAddress()),
+            socket->peerAddress()
+        );
 
         emit closedConnection(socket->peerAddress());
     }
@@ -203,11 +207,17 @@ void SocketHandler::newConnectionEstablished() {
         );
 
         _sockets.push_back(socket);
-        Log("Status", std::format("Socket connected from {}", socket->peerAddress()));
+        Log(
+            "Status",
+            std::format("Socket connected from {}", socket->peerAddress()),
+            socket->peerAddress()
+        );
 
         common::TrayConnectedMessage msg;
-        Log(std::format(
-            "Sending [{}]", socket->peerAddress()), nlohmann::json(msg).dump()
+        Log(
+            std::format("Sending [{}]", socket->peerAddress()),
+            nlohmann::json(msg).dump(),
+            socket->peerAddress()
         );
         socket->write(msg);
 

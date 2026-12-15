@@ -82,8 +82,18 @@ namespace common {
 
 Log* Log::_log = nullptr;
 
+std::string toString(const LogEntry& entry) {
+    return std::format(
+        "{}  ({}): {}{}",
+        entry.time,
+        entry.category,
+        entry.level == LogEntry::Level::Debug ? "{Debug} " : "",
+        entry.message
+    );
+}
+
 void Log::initialize(std::string application, bool createLogFile, bool shouldLogDebug,
-                     std::function<void(std::string)> loggingFunction)
+                     LoggingFunction loggingFunction)
 {
     assert(!application.empty());
     _log = new Log(std::move(application), createLogFile, shouldLogDebug);
@@ -104,8 +114,34 @@ Log::Log(std::string componentName, bool createLogFile, bool shouldLogDebug)
     }
 }
 
-void Log::logMessage(std::string category, std::string message) {
-    message = std::format("{}  ({}): {}", currentTime(), category, message);
+void Log::logMessage(std::string category, std::string message, std::string source) {
+    logEntry({
+        .time = currentTime(),
+        .category = std::move(category),
+        .message = std::move(message),
+        .level = LogEntry::Level::Info,
+        .source = std::move(source)
+    });
+}
+
+void Log::logDebugMessage(std::string category, std::string message,
+                          std::string source)
+{
+    if (_log && _log->_shouldLogDebug) {
+        logEntry({
+            .time = currentTime(),
+            .category = std::move(category),
+            .message = std::move(message),
+            .level = LogEntry::Level::Debug,
+            .source = std::move(source)
+        });
+    }
+
+    // No else case since we don't want to log debug messages before we have a log
+}
+
+void Log::logEntry(const LogEntry& entry) {
+    const std::string message = toString(entry);
 
     if (_log) {
         // First the file
@@ -115,21 +151,13 @@ void Log::logMessage(std::string category, std::string message) {
             _log->_file.flush();
         }
 
-        _log->_loggingFunction(message);
+        _log->_loggingFunction(entry);
     }
     else {
         std::cout << message << '\n';
     }
 
     OutputDebugString((message + '\n').c_str());
-}
-
-void Log::logDebugMessage(std::string category, std::string message) {
-    if (_log && _log->_shouldLogDebug) {
-        logMessage(std::move(category), "{Debug} " + std::move(message));
-    }
-
-    // No else case since we don't want to log debug messages before we have a log
 }
 
 void Log::performLogRotation(bool keepLog) {
@@ -154,7 +182,7 @@ bool Log::shouldLogDebugMessage() const {
     return _shouldLogDebug;
 }
 
-void Log::setLoggingFunction(std::function<void(std::string)> loggingFunction) {
+void Log::setLoggingFunction(LoggingFunction loggingFunction) {
     _loggingFunction = std::move(loggingFunction);
 }
 

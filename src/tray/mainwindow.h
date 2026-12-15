@@ -37,6 +37,7 @@
 
 #include <QMainWindow>
 
+#include "logging.h"
 #include "processhandler.h"
 #include <QIcon>
 #include <QSystemTrayIcon>
@@ -58,7 +59,7 @@ public:
 
     void setPort(int port);
 
-    void log(std::string msg);
+    void log(const common::LogEntry& entry);
 
 public slots:
     void newConnection(const std::string& peerAddress);

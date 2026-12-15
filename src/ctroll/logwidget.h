@@ -37,8 +37,8 @@
 
 #include <QWidget>
 
-#include <QTextEdit>
-#include <string>
+#include "logging.h"
+#include "logview.h"
 
 namespace ctroll {
 
@@ -46,10 +46,10 @@ class LogWidget : public QWidget {
 public:
     LogWidget();
 
-    void appendMessage(std::string msg);
+    void appendMessage(const common::LogEntry& entry);
 
 private:
-    QTextEdit _message;
+    common::LogView _message;
 };
 
 } // namespace ctroll

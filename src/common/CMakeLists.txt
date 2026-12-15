@@ -54,6 +54,7 @@ set(HEADER_FILES
   include/jsonvalidation.h
   include/logconfiguration.h
   include/logging.h
+  include/logview.h
   include/luaload.h
   include/messageframer.h
   include/messages.h
@@ -86,6 +87,7 @@ set(SOURCE_FILES
   src/jsonvalidation.cpp
   src/logconfiguration.cpp
   src/logging.cpp
+  src/logview.cpp
   src/luaload.cpp
   src/messageframer.cpp
   src/node.cpp

@@ -92,8 +92,8 @@ void MainWindow::setPort(int port) {
     _centralWidget->setPort(port);
 }
 
-void MainWindow::log(std::string msg) {
-    _centralWidget->log(std::move(msg));
+void MainWindow::log(const common::LogEntry& entry) {
+    _centralWidget->log(entry);
 }
 
 void MainWindow::newConnection(const std::string& peerAddress) {

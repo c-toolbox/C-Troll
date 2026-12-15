@@ -34,15 +34,33 @@
 
 #include "logwidget.h"
 
+#include "database.h"
 #include "version.h"
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <iterator>
 
 namespace ctroll {
 
 LogWidget::LogWidget() {
     QBoxLayout* layout = new QVBoxLayout(this);
+    // Messages that relate to a node get a color that is unique to that node. The
+    // position of the node in the configuration determines the color so that the first
+    // nodes have colors that are as different from each other as possible
+    _message.setSourceColorFunction(
+        [](std::string_view source) {
+            const std::vector<const Node*> nodes = data::nodes();
+            const auto it = std::ranges::find(nodes, source, &Node::name);
+            if (it != nodes.end()) {
+                return common::colorForIndex(std::distance(nodes.begin(), it));
+            }
+            else {
+                return common::colorForSource(source);
+            }
+        }
+    );
     layout->addWidget(&_message, 1);
     layout->setContentsMargins(0, 0, 0, 0);
 
@@ -65,8 +83,8 @@ LogWidget::LogWidget() {
     layout->addWidget(container);
 }
 
-void LogWidget::appendMessage(std::string msg) {
-    _message.append(QString::fromStdString(std::move(msg)));
+void LogWidget::appendMessage(const common::LogEntry& entry) {
+    _message.appendEntry(entry);
 }
 
 } // namespace ctroll

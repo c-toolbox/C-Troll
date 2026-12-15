@@ -133,7 +133,9 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     tabWidget->setTabPosition(QTabWidget::West);
     layout->addWidget(tabWidget);
 
-    common::Log::ref()->setLoggingFunction([this](std::string m) { log(std::move(m)); });
+    common::Log::ref()->setLoggingFunction(
+        [this](const common::LogEntry& entry) { log(entry); }
+    );
 
     //
     // Load the data
@@ -478,8 +480,8 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     );
 }
 
-void MainWindow::log(std::string msg) {
-    _logWidget.appendMessage(std::move(msg));
+void MainWindow::log(const common::LogEntry& entry) {
+    _logWidget.appendMessage(entry);
 }
 
 void MainWindow::handleTrayProcess(common::ProcessStatusMessage status) {
@@ -574,11 +576,15 @@ void MainWindow::handleInvalidAuth(Node::ID id, common::InvalidAuthMessage) {
 
     // The cluster overview shows this as a separate state on the connection indicator, so
     // there is no need to interrupt the user with a dialog
-    Log("Status", std::format(
-        "The Tray on node {} refused the connection as this computer is not one of the "
-        "addresses that it accepts connections from",
+    Log(
+        "Status",
+        std::format(
+            "The Tray on node {} refused the connection as this computer is not one of "
+            "the addresses that it accepts connections from",
+            node->name
+        ),
         node->name
-    ));
+    );
 }
 
 void MainWindow::handleErrorMessage(Node::ID id, common::ErrorOccurredMessage message) {
