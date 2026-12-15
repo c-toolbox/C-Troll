@@ -3,7 +3,7 @@
   color: #efefef;
 }
 
-MainWindow {
+tray--MainWindow {
   min-width: 60em;
   min-height: 25em;
 }

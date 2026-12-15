@@ -50,16 +50,16 @@ QPushButton:disabled {
 /*
  * MainWindow
  */
-MainWindow {
+ctroll--MainWindow {
   min-width: 75em;
   min-height: 30em;
 }
 
-MainWindow  QTabWidget::pane {
+ctroll--MainWindow  QTabWidget::pane {
   border-left: 2px solid #acacac;
 }
 
-MainWindow  QTabBar::tab {
+ctroll--MainWindow  QTabBar::tab {
   background: #303030;
   color: #efefef;
 
@@ -73,11 +73,11 @@ MainWindow  QTabBar::tab {
   padding-bottom: 0.25em;
 }
 
-MainWindow  QTabBar::tab:hover {
+ctroll--MainWindow  QTabBar::tab:hover {
   background-color: #404040;
 }
 
-MainWindow  QTabBar::tab:selected {
+ctroll--MainWindow  QTabBar::tab:selected {
   background-color: #505055;
   border-color: #acacac;
 }
@@ -87,20 +87,20 @@ MainWindow  QTabBar::tab:selected {
  * ProgramsWidget
  */
 
-programs--ProgramsWidget  QLineEdit, QComboBox {
+ctroll--programs--ProgramsWidget  QLineEdit, QComboBox {
   font-size: 14pt;
   border: 1px outset #acacac;
 }
 
-programs--ProgramsWidget  programs--CustomProgramWidget  QWidget {
+ctroll--programs--ProgramsWidget  ctroll--programs--CustomProgramWidget  QWidget {
   font-size: 10pt;
 }
 
-programs--ProgramsWidget  programs--CustomProgramWidget  QComboBox, QPushButton#run {
+ctroll--programs--ProgramsWidget  ctroll--programs--CustomProgramWidget  QComboBox, QPushButton#run {
   min-width: 7.5em;
 }
 
-programs--ProgramsWidget  programs--TagsWidget  QPushButton {
+ctroll--programs--ProgramsWidget  ctroll--programs--TagsWidget  QPushButton {
   color: #202020;
   border-color: #303030;
   border-style: outset;
@@ -108,30 +108,30 @@ programs--ProgramsWidget  programs--TagsWidget  QPushButton {
   /* background-color is specified in the C++ source code */
 }
 
-programs--ProgramsWidget  programs--TagsWidget  QPushButton:hover {
+ctroll--programs--ProgramsWidget  ctroll--programs--TagsWidget  QPushButton:hover {
   color: #202020;
 
   /* background-color is specified in the C++ source code */
 }
 
-programs--ProgramsWidget  programs--TagsWidget  QPushButton:pressed {
+ctroll--programs--ProgramsWidget  ctroll--programs--TagsWidget  QPushButton:pressed {
   border-style: inset;
 
   /* background-color is specified in the C++ source code */
 }
 
-programs--ProgramsWidget  programs--TagsWidget  QPushButton:open {
+ctroll--programs--ProgramsWidget  ctroll--programs--TagsWidget  QPushButton:open {
   border-style: inset;
 
   /* background-color is specified in the C++ source code */
 }
 
-programs--ProgramWidget  programs--TagInfoWidget {
+ctroll--programs--ProgramWidget  ctroll--programs--TagInfoWidget {
   min-width: 0.5em;
   max-width: 1.25em;
 }
 
-programs--ProgramWidget   QPushButton#gotoFolder {
+ctroll--programs--ProgramWidget   QPushButton#gotoFolder {
   background-color: transparent;
 
   margin: 0px;
@@ -141,12 +141,12 @@ programs--ProgramWidget   QPushButton#gotoFolder {
   border-radius: 5px;
 }
 
-programs--ProgramWidget   QPushButton#gotoFolder:hover {
+ctroll--programs--ProgramWidget   QPushButton#gotoFolder:hover {
   /* background-color: #ff0000; */
   border: 1px outset #acacac;
 }
 
-programs--ProgramWidget   QPushButton#gotoFolder:pressed {
+ctroll--programs--ProgramWidget   QPushButton#gotoFolder:pressed {
   background-color: #2c2c2c;
   border: 1px outset #acacac;
 }
@@ -155,100 +155,125 @@ programs--ProgramWidget   QPushButton#gotoFolder:pressed {
  * FavoritesWidget
  */
 
-programs--FavoritesWidget  QPushButton {
+ctroll--programs--FavoritesWidget  QPushButton {
   font-size: 16pt;
   font-weight: bold;
   border-radius: 5px;
   padding: 10px;
 }
 
-programs--FavoritesWidget  QPushButton#stop {
+ctroll--programs--FavoritesWidget  QPushButton#stop {
   background-color: #703030;
 }
 
-programs--FavoritesWidget  QPushButton#stop:hover {
+ctroll--programs--FavoritesWidget  QPushButton#stop:hover {
   background-color: #803535;
 }
 
-programs--FavoritesWidget  QPushButton#mixed {
+ctroll--programs--FavoritesWidget  QPushButton#mixed {
   background-color: #706030;
 }
 
-programs--FavoritesWidget  QPushButton#mixed:hover {
+ctroll--programs--FavoritesWidget  QPushButton#mixed:hover {
   background-color: #807035;
 }
 
 /*
- * ClusterWidget
+ * ClustersWidget
+ * The classes live in the 'ctroll' namespace, which Qt spells as 'ctroll--'
  */
 
-ClusterWidget  QPushButton {
-  font-size: 8pt;
+ctroll--ClustersWidget  QPushButton#cluster {
+  font-size: 12pt;
+  min-height: 2em;
+  border-radius: 4px;
 }
 
-ClusterWidget  QPushButton#killtrays:enabled {
+ctroll--ClustersWidget  QPushButton#cluster[selection="partial"] {
+  border: 2px solid #5b8fc7;
+}
+
+ctroll--ClustersWidget  QPushButton#cluster[selection="all"] {
+  background-color: #2f5680;
+  border: 2px solid #6fa8dc;
+  font-weight: bold;
+}
+
+ctroll--ClustersWidget  QPushButton#cluster[selection="all"]:hover {
+  background-color: #386696;
+}
+
+ctroll--ClustersWidget  QPushButton#killtrays:enabled {
   color: #f33e3e;
   font-weight: bold;
 }
 
-ClusterWidget  QPushButton#restartnodes:enabled {
+ctroll--ClustersWidget  QPushButton#restartnodes:enabled {
   background-color: #932525;
   color: #dddddd;
   font-weight: bold;
 }
 
-ClusterWidget  QPushButton#restartnodes:hover {
+ctroll--ClustersWidget  QPushButton#restartnodes:hover {
   background-color: #b32525;
 }
 
-ClusterWidget  QPushButton#shutdownnodes:enabled {
+ctroll--ClustersWidget  QPushButton#shutdownnodes:enabled {
   background-color: #932525;
   color: #dddddd;
   font-weight: bold;
 }
 
-ClusterWidget  QPushButton#shutdownnodes:hover {
+ctroll--ClustersWidget  QPushButton#shutdownnodes:hover {
   background-color: #b32525;
 }
 
-NodeWidget  ConnectionWidget {
+ctroll--NodeWidget {
+  border: 2px solid #505050;
+  border-radius: 4px;
+}
+
+ctroll--NodeWidget:hover {
+  border-color: #8a8a8a;
+}
+
+ctroll--NodeWidget[selected="true"] {
+  background-color: #2b4058;
+  border-color: #6fa8dc;
+}
+
+ctroll--NodeWidget  QLabel {
+  background: transparent;
+}
+
+ctroll--NodeWidget  QLabel#name {
+  font-size: 11pt;
+  font-weight: bold;
+}
+
+ctroll--NodeWidget  ctroll--ConnectionWidget {
   min-width: 0.75em;
   max-width: 0.75em;
   min-height: 2em;
 }
 
-NodeWidget  ConnectionWidget[state="connected"] {
+ctroll--ConnectionWidget[state="connected"] {
   background: #33cc33;
 }
 
-NodeWidget  QPushButton#killtray:enabled {
-  color: #f33e3e;
-  font-weight: bold;
-}
-
-NodeWidget  QPushButton#restartnode:enabled {
-  color: #f33e3e;
-  font-weight: bold;
-}
-
-NodeWidget  QPushButton#shutdownnode:enabled {
-  color: #f33e3e;
-  font-weight: bold;
-}
-
-ConnectionWidget[state="connected invalid"] {
+ctroll--ConnectionWidget[state="connected invalid"] {
   background: #ff9933;
 }
 
-ConnectionWidget[state="partially connected"] {
+ctroll--ConnectionWidget[state="partially connected"] {
   background: #aaaa33;
 }
 
-ConnectionWidget[state="not allowed"] {
+ctroll--ConnectionWidget[state="not allowed"] {
   background: #9933cc;
 }
 
-ConnectionWidget[state="disconnected"] {
+ctroll--ConnectionWidget[state="disconnected"] {
   background: #dd3333;
 }
 
@@ -258,51 +283,51 @@ ConnectionWidget[state="disconnected"] {
  * 'ProcessWidget' doesn't work since they belong to the layout that is owned
  * by the ProcessesWidget directly
  */
-ProcessesWidget  QWidget#spacer {
+ctroll--ProcessesWidget  QWidget#spacer {
   min-width: 1em;
 }
 
-ProcessesWidget  QLabel#status {
+ctroll--ProcessesWidget  QLabel#status {
   font-weight: bold;
   font-size: 12pt;
 }
 
-ProcessesWidget  QLabel#status[state="Running"] {
+ctroll--ProcessesWidget  QLabel#status[state="Running"] {
   color: #138d13;
 }
 
-ProcessesWidget  QLabel#status[state="Normal Exit"], QLabel#status[state="Crash Exit"] {
+ctroll--ProcessesWidget  QLabel#status[state="Normal Exit"], QLabel#status[state="Crash Exit"] {
   color: #a01c1c;
 }
 
-ProcessesWidget  QLabel#status[state="Failed To Start"] {
+ctroll--ProcessesWidget  QLabel#status[state="Failed To Start"] {
   color: #3636c0;
 }
 
-ProcessesWidget  QPushButton#kill {
+ctroll--ProcessesWidget  QPushButton#kill {
   background-color: #801512;
   color: #dddddd;
 }
 
-ProcessesWidget  QPushButton#kill:hover {
+ctroll--ProcessesWidget  QPushButton#kill:hover {
   background-color: #b02017;
 }
 
-ProcessesWidget  QPushButton#kill:disabled {
+ctroll--ProcessesWidget  QPushButton#kill:disabled {
   background-color: #606060;
   color: #a0a0a0;
 }
 
-ProcessesWidget  QPushButton#removeprocess {
+ctroll--ProcessesWidget  QPushButton#removeprocess {
   background-color: #7e771c;
   color: #dddddd;
 }
 
-ProcessesWidget  QPushButton#removeprocess:hover {
+ctroll--ProcessesWidget  QPushButton#removeprocess:hover {
   background-color: #8e8825
 }
 
-ProcessesWidget  QPushButton#removeprocess:disabled {
+ctroll--ProcessesWidget  QPushButton#removeprocess:disabled {
   background-color: #606060;
   color: #a0a0a0;
 }
@@ -310,28 +335,28 @@ ProcessesWidget  QPushButton#removeprocess:disabled {
 /*
  * SettingsWidget
  */
-SettingsWidget  QLineEdit, QSpinBox {
+ctroll--SettingsWidget  QLineEdit, QSpinBox {
   font-size: 10pt;
 }
 
-SettingsWidget  QLabel#important {
+ctroll--SettingsWidget  QLabel#important {
   color: #ff3b34;
   font-size: 16pt;
 }
 
-SettingsWidget  QPushButton#control {
+ctroll--SettingsWidget  QPushButton#control {
   padding-left: 25%;
   padding-right: 25%;
 }
 
-SettingsWidget  ColorWidget > QPushButton {
+ctroll--SettingsWidget  ctroll--ColorWidget > QPushButton {
   height: 1em;
   width: 1em;
 
   /* background-color is specified in the C++ source code */
 }
 
-SettingsWidget  QFrame#line {
+ctroll--SettingsWidget  QFrame#line {
   background-color: #dddddd;
   border: 1px solid #dddddd;
 }

@@ -40,12 +40,15 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStyle>
 #include <QStyleOption>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <format>
 
 namespace ctroll {
 
@@ -85,161 +88,43 @@ void ConnectionWidget::paintEvent(QPaintEvent*) {
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-NodeWidget::NodeWidget(const Node& node, bool showShutdownButton)
-    : QGroupBox(QString::fromStdString(node.name))
-    , _nodeId(node.id)
+NodeWidget::NodeWidget(const Node& node)
+    : _nodeId(node.id)
 {
     setToolTip(QString::fromStdString(node.description));
-    setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+    setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    setCursor(Qt::PointingHandCursor);
+    // Needed for the :hover pseudo-state in the stylesheet
+    setAttribute(Qt::WA_Hover);
+    setProperty("selected", false);
 
-    QBoxLayout* layout = new QVBoxLayout(this);
+    QBoxLayout* layout = new QHBoxLayout(this);
     layout->setContentsMargins(5, 5, 5, 5);
 
-    QWidget* topRow = new QWidget;
-    QBoxLayout* topLayout = new QHBoxLayout(topRow);
-    topLayout->setContentsMargins(0, 0, 0, 0);
-
     _connectionLabel = new ConnectionWidget;
-    assert(!(node.isConnecting && node.isConnected));
-    if (node.isRejected) {
-        _connectionLabel->setStatus(ConnectionWidget::Status::NotAllowed);
-    }
-    else if (node.isConnecting) {
-        _connectionLabel->setStatus(ConnectionWidget::Status::ConnectedButInvalid);
-    }
-    else if (node.isConnected) {
-        _connectionLabel->setStatus(ConnectionWidget::Status::Connected);
-    }
-    else {
-        _connectionLabel->setStatus(ConnectionWidget::Status::Disconnected);
-    }
-    topLayout->addWidget(_connectionLabel);
+    layout->addWidget(_connectionLabel);
+
+    QBoxLayout* textLayout = new QVBoxLayout;
+    textLayout->setContentsMargins(0, 0, 0, 0);
+    textLayout->setSpacing(0);
+
+    QLabel* name = new QLabel(QString::fromStdString(node.name));
+    name->setObjectName("name");
+    textLayout->addWidget(name);
 
     QLabel* ip = new QLabel(QString::fromStdString(node.ipAddress));
-    topLayout->addWidget(ip);
-    layout->addWidget(topRow);
+    textLayout->addWidget(ip);
 
-    QWidget* bottomRow = new QWidget;
-    QGridLayout* bottomLayout = new QGridLayout(bottomRow);
-    bottomLayout->setContentsMargins(0, 0, 0, 0);
+    layout->addLayout(textLayout);
+    layout->addStretch();
 
-    _killProcesses = new QPushButton("Kill processes");
-    _killProcesses->setToolTip("Kills all processes on this particular node");
-    connect(
-        _killProcesses, &QPushButton::clicked,
-        [this, node]() {
-            std::string text = std::format(
-                "Are you sure you want to kill all processes on '{}'?", node.name
-            );
-
-            QMessageBox box;
-            box.setText("Kill all processes on single node");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            const int res = box.exec();
-
-            if (res == QMessageBox::Ok) {
-                emit killProcesses(node.id);
-            }
-        }
-    );
-    bottomLayout->addWidget(_killProcesses, 0, 0);
-
-    _killTray = new QPushButton("Kill Tray");
-    _killTray->setObjectName("killtray");
-    _killTray->setToolTip("Kills the Tray application on this particular node");
-    connect(
-        _killTray, &QPushButton::clicked,
-        [this, node]() {
-            std::string text = std::format(
-                "Are you sure you want to kill the TRAY on '{}'?", node.name
-            );
-
-            QMessageBox box;
-            box.setText("Kill TRAY application");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            int res = box.exec();
-            if (res == QMessageBox::Ok) {
-                box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                res = box.exec();
-
-                if (res == QMessageBox::Ok) {
-                    emit killTray(node.id);
-                }
-            }
-        }
-    );
-    bottomLayout->addWidget(_killTray, 0, 1);
-
-    _restartNode = new QPushButton("Restart node");
-    _restartNode->setObjectName("restartnode");
-    _restartNode->setToolTip("Restarts this particular node");
-    connect(
-        _restartNode, &QPushButton::clicked,
-        [this, node]() {
-            std::string text = std::format(
-                "Are you sure you want to restart '{}'?", node.name
-            );
-
-            QMessageBox box;
-            box.setText("Restart node");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            int res = box.exec();
-            if (res == QMessageBox::Ok) {
-                box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                res = box.exec();
-
-                if (res == QMessageBox::Ok) {
-                    emit restartNode(node.id);
-                }
-            }
-        }
-    );
-    // If we want to show the shutdown buttons, the restart node button only needs to be
-    // normal width instead. Otherwise we make it double width to fill the widget
-    bottomLayout->addWidget(_restartNode, 1, 0, 1, showShutdownButton ? 1 : 2);
-
-    if (showShutdownButton) {
-        _shutdownNode = new QPushButton("Shutdown node");
-        _shutdownNode->setObjectName("shutdownnode");
-        _shutdownNode->setToolTip("Shuts down this particular node");
-        connect(
-            _shutdownNode, &QPushButton::clicked,
-            [this, node]() {
-                std::string text = std::format(
-                    "Are you sure you want to shut down '{}'?", node.name
-                );
-
-                QMessageBox box;
-                box.setText("Shutdown node");
-                box.setInformativeText(QString::fromStdString(text));
-                box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-                box.setDefaultButton(QMessageBox::Ok);
-                int res = box.exec();
-                if (res == QMessageBox::Ok) {
-                    box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                    res = box.exec();
-
-                    if (res == QMessageBox::Ok) {
-                        emit shutdownNode(node.id);
-                    }
-                }
-            }
-        );
-        bottomLayout->addWidget(_shutdownNode, 1, 1);
-    }
-
-    layout->addWidget(bottomRow);
+    updateConnectionStatus();
 }
 
 void NodeWidget::updateConnectionStatus() {
     const Node* n = data::findNode(_nodeId);
     assert(n);
+    assert(!(n->isConnecting && n->isConnected));
     // The rejection survives the reconnection attempts that keep running in the
     // background, so it is checked before the transient connection states
     if (n->isRejected) {
@@ -254,206 +139,30 @@ void NodeWidget::updateConnectionStatus() {
     else {
         _connectionLabel->setStatus(ConnectionWidget::Status::Disconnected);
     }
-
-    _killProcesses->setEnabled(n->isConnected);
-    _killTray->setEnabled(n->isConnected);
-    _restartNode->setEnabled(n->isConnected);
-    if (_shutdownNode) {
-        _shutdownNode->setEnabled(n->isConnected);
-    }
 }
 
-
-//////////////////////////////////////////////////////////////////////////////////////////
-
-
-ClusterWidget::ClusterWidget(const Cluster& cluster, bool showShutdownButton)
-    : QGroupBox(QString::fromStdString(cluster.name))
-    , _clusterId(cluster.id)
-{
-    setToolTip(QString::fromStdString(cluster.description));
-    setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-
-    QGridLayout* layout = new QGridLayout(this);
-    layout->setContentsMargins(5, 5, 5, 5);
-
-    _connectionLabel = new ConnectionWidget;
-    _connectionLabel->setStatus(ConnectionWidget::Status::Disconnected);
-
-    std::vector<const Node*> nodes = data::findNodesForCluster(cluster);
-    constexpr size_t Columns = 5;
-    for (size_t i = 0; i < nodes.size(); i++) {
-        const Node* n = nodes[i];
-        NodeWidget* node = new NodeWidget(*n, showShutdownButton);
-        connect(
-            node, &NodeWidget::killProcesses,
-            this, QOverload<Node::ID>::of(&ClusterWidget::killProcesses)
-        );
-        connect(node, &NodeWidget::killTray, this, &ClusterWidget::killTray);
-        connect(node, &NodeWidget::restartNode, this, &ClusterWidget::restartNode);
-        connect(node, &NodeWidget::shutdownNode, this, &ClusterWidget::shutdownNode);
-        layout->addWidget(
-            node,
-            static_cast<int>(i / Columns),
-            static_cast<int>(i % Columns)
-        );
-        _nodeWidgets[n->id] = node;
-    }
-
-    QWidget* boxContainer = new QWidget;
-    QGridLayout* btnLayout = new QGridLayout(boxContainer);
-    btnLayout->setContentsMargins(0, 0, 0, 0);
-
-    _killProcesses = new QPushButton("Kill all processes");
-    connect(
-        _killProcesses, &QPushButton::clicked,
-        [this, cluster]() {
-            std::string text = std::format(
-                "Are you sure you want to kill all processes on cluster '{}'?",
-                cluster.name
-            );
-
-            QMessageBox box;
-            box.setText("Kill process");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            const int res = box.exec();
-
-            if (res == QMessageBox::Ok) {
-                emit killProcesses(cluster.id);
-            }
-        }
-    );
-    btnLayout->addWidget(_killProcesses, 0, 0);
-
-    _killTrays = new QPushButton("Kill all trays");
-    _killTrays->setObjectName("killtrays");
-    connect(
-        _killTrays, &QPushButton::clicked,
-        [this, cluster]() {
-            std::string text = std::format(
-                "Are you sure you want to kill all TRAYs on cluster '{}'?", cluster.name
-            );
-
-            QMessageBox box;
-            box.setText("Kill Trays");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            int res = box.exec();
-            if (res == QMessageBox::Ok) {
-                box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                res = box.exec();
-                if (res == QMessageBox::Ok) {
-                    emit killTrays(cluster.id);
-                }
-            }
-        }
-    );
-    btnLayout->addWidget(_killTrays, 0, 1);
-
-    _restartNodes = new QPushButton("Restart all nodes");
-    _restartNodes->setObjectName("restartnodes");
-    connect(
-        _restartNodes, &QPushButton::clicked,
-        [this, cluster]() {
-            std::string text = std::format(
-                "Are you sure you want to restart all nodes of cluster '{}'?",
-                cluster.name
-            );
-
-            QMessageBox box;
-            box.setText("Restart nodes");
-            box.setInformativeText(QString::fromStdString(text));
-            box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-            box.setDefaultButton(QMessageBox::Ok);
-            int res = box.exec();
-            if (res == QMessageBox::Ok) {
-                box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                res = box.exec();
-                if (res == QMessageBox::Ok) {
-                    emit restartNodes(cluster.id);
-                }
-            }
-        }
-    );
-    // If we want to show the shutdown buttons, the restart node button only needs to be
-    // normal width instead. Otherwise we make it double width to fill the widget
-    btnLayout->addWidget(_restartNodes, 1, 0, 1, showShutdownButton ? 1 : 2);
-
-    if (showShutdownButton) {
-        _shutdownNodes = new QPushButton("Shutdown all nodes");
-        _shutdownNodes->setObjectName("shutdownnodes");
-        connect(
-            _shutdownNodes, &QPushButton::clicked,
-            [this, cluster]() {
-                std::string text = std::format(
-                    "Are you sure you want to shut down all nodes of cluster '{}'?",
-                    cluster.name
-                );
-
-                QMessageBox box;
-                box.setText("Shut down nodes");
-                box.setInformativeText(QString::fromStdString(text));
-                box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-                box.setDefaultButton(QMessageBox::Ok);
-                int res = box.exec();
-                if (res == QMessageBox::Ok) {
-                    box.setInformativeText(QString::fromStdString("AGAIN: " + text));
-                    res = box.exec();
-                    if (res == QMessageBox::Ok) {
-                        emit shutdownNodes(cluster.id);
-                    }
-                }
-            }
-        );
-        btnLayout->addWidget(_shutdownNodes, 1, 1);
-    }
-
-    layout->setRowMinimumHeight(static_cast<int>(nodes.size()) / Columns + 1, 5);
-
-    layout->addWidget(
-        boxContainer,
-        static_cast<int>(nodes.size() / Columns + 2),
-        0,
-        1,
-        Columns
-    );
-
-    for (const Node* node : nodes) {
-        updateConnectionStatus(node->id);
-    }
+bool NodeWidget::isSelected() const {
+    return _isSelected;
 }
 
-void ClusterWidget::updateConnectionStatus(Node::ID nodeId) {
-    _nodeWidgets[nodeId]->updateConnectionStatus();
-
-    const Cluster* cluster = data::findCluster(_clusterId);
-    assert(cluster);
-    std::vector<const Node*> nodes = data::findNodesForCluster(*cluster);
-
-    const bool allConnected = std::ranges::all_of(nodes, &Node::isConnected);
-    const bool someConnected = std::ranges::any_of(nodes, &Node::isConnected);
-    const bool anyRejected = std::ranges::any_of(nodes, &Node::isRejected);
-
-    ConnectionWidget::Status status = ConnectionWidget::Status::Disconnected;
-    if (allConnected) {
-        status = ConnectionWidget::Status::Connected;
-    }
-    else if (someConnected) {
-        status = ConnectionWidget::Status::PartiallyConnected;
-    }
-    else if (anyRejected) {
-        status = ConnectionWidget::Status::NotAllowed;
+void NodeWidget::setSelected(bool selected) {
+    if (selected == _isSelected) {
+        return;
     }
 
-    _connectionLabel->setStatus(status);
-    _killProcesses->setEnabled(someConnected);
-    _killTrays->setEnabled(someConnected);
-    _restartNodes->setEnabled(someConnected);
-    if (_shutdownNodes) {
-        _shutdownNodes->setEnabled(someConnected);
+    _isSelected = selected;
+    setProperty("selected", selected);
+    style()->unpolish(this);
+    style()->polish(this);
+}
+
+void NodeWidget::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        emit clicked();
+        event->accept();
+    }
+    else {
+        QFrame::mousePressEvent(event);
     }
 }
 
@@ -462,41 +171,315 @@ void ClusterWidget::updateConnectionStatus(Node::ID nodeId) {
 
 
 ClustersWidget::ClustersWidget(bool showShutdownButton) {
-    setWidgetResizable(true);
-    QWidget* content = new QWidget;
-    setWidget(content);
-    QBoxLayout* contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(10, 2, 2, 2);
-    contentLayout->setSpacing(20);
-    setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Expanding);
+    QBoxLayout* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 2, 2, 2);
+    layout->setSpacing(10);
 
-    for (const Cluster* c : data::clusters()) {
-        ClusterWidget* w = new ClusterWidget(*c, showShutdownButton);
-        connect(
-            w, QOverload<Node::ID>::of(&ClusterWidget::killProcesses),
-            this, QOverload<Node::ID>::of(&ClustersWidget::killProcesses)
-        );
-        connect(
-            w, QOverload<Cluster::ID>::of(&ClusterWidget::killProcesses),
-            this, QOverload<Cluster::ID>::of(&ClustersWidget::killProcesses)
-        );
-        connect(w, &ClusterWidget::killTray, this, &ClustersWidget::killTray);
-        connect(w, &ClusterWidget::killTrays, this, &ClustersWidget::killTrays);
-        connect(w, &ClusterWidget::restartNode, this, &ClustersWidget::restartNode);
-        connect(w, &ClusterWidget::restartNodes, this, &ClustersWidget::restartNodes);
-        connect(w, &ClusterWidget::shutdownNode, this, &ClustersWidget::shutdownNode);
-        connect(w, &ClusterWidget::shutdownNodes, this, &ClustersWidget::shutdownNodes);
-        _clusterWidgets[c->id] = w;
-        contentLayout->addWidget(w);
+    //
+    // Clusters
+    {
+        QWidget* clusters = new QWidget;
+        clusters->setObjectName("clusters");
+        QGridLayout* clustersLayout = new QGridLayout(clusters);
+        clustersLayout->setContentsMargins(0, 0, 0, 0);
+
+        constexpr int Columns = 6;
+        std::vector<const Cluster*> cs = data::clusters();
+        for (size_t i = 0; i < cs.size(); i++) {
+            const Cluster* c = cs[i];
+
+            QPushButton* button = new QPushButton(QString::fromStdString(c->name));
+            button->setObjectName("cluster");
+            button->setProperty("selection", "none");
+            std::string tooltip = std::format(
+                "Click to select all nodes of this cluster: {}",
+                [](const Cluster& cluster) {
+                    std::string res;
+                    for (const Node* n : data::findNodesForCluster(cluster)) {
+                        res += res.empty() ? n->name : ", " + n->name;
+                    }
+                    return res;
+                }(*c)
+            );
+            if (!c->description.empty()) {
+                tooltip = c->description + "\n" + tooltip;
+            }
+            button->setToolTip(QString::fromStdString(tooltip));
+            connect(
+                button, &QPushButton::clicked,
+                [this, id = c->id]() { toggleCluster(id); }
+            );
+            clustersLayout->addWidget(
+                button,
+                static_cast<int>(i) / Columns,
+                static_cast<int>(i) % Columns
+            );
+            _clusterButtons[c->id] = button;
+        }
+        layout->addWidget(clusters);
     }
 
-    contentLayout->addStretch();
+    //
+    // Nodes
+    {
+        QScrollArea* area = new QScrollArea;
+        area->setWidgetResizable(true);
+        area->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Expanding);
+
+        QWidget* content = new QWidget;
+        QGridLayout* nodesLayout = new QGridLayout(content);
+        nodesLayout->setContentsMargins(0, 0, 0, 0);
+
+        constexpr int Columns = 5;
+        std::vector<const Node*> nodes = data::nodes();
+        for (size_t i = 0; i < nodes.size(); i++) {
+            const Node* n = nodes[i];
+
+            NodeWidget* w = new NodeWidget(*n);
+            connect(
+                w, &NodeWidget::clicked,
+                [this, w]() {
+                    w->setSelected(!w->isSelected());
+                    selectionChanged();
+                }
+            );
+            nodesLayout->addWidget(
+                w,
+                static_cast<int>(i) / Columns,
+                static_cast<int>(i) % Columns
+            );
+            _nodeWidgets[n->id] = w;
+        }
+        // Push all nodes to the top-left corner
+        nodesLayout->setRowStretch(nodesLayout->rowCount(), 1);
+        nodesLayout->setColumnStretch(Columns, 1);
+
+        area->setWidget(content);
+        layout->addWidget(area);
+    }
+
+    //
+    // Actions
+    {
+        QBoxLayout* actions = new QHBoxLayout;
+        actions->setContentsMargins(0, 0, 0, 0);
+
+        _selectionLabel = new QLabel;
+        actions->addWidget(_selectionLabel);
+
+        QPushButton* selectAll = new QPushButton("Select all");
+        connect(
+            selectAll, &QPushButton::clicked,
+            [this]() {
+                for (const auto& [id, w] : _nodeWidgets) {
+                    w->setSelected(true);
+                }
+                selectionChanged();
+            }
+        );
+        actions->addWidget(selectAll);
+
+        QPushButton* clear = new QPushButton("Clear selection");
+        connect(
+            clear, &QPushButton::clicked,
+            [this]() {
+                for (const auto& [id, w] : _nodeWidgets) {
+                    w->setSelected(false);
+                }
+                selectionChanged();
+            }
+        );
+        actions->addWidget(clear);
+
+        actions->addStretch();
+
+        _killProcesses = new QPushButton("Kill processes");
+        _killProcesses->setToolTip("Kills all processes on the selected nodes");
+        connect(
+            _killProcesses, &QPushButton::clicked,
+            [this]() {
+                performAction(
+                    "Kill all processes", "kill all processes on", false,
+                    &ClustersWidget::killProcesses
+                );
+            }
+        );
+        actions->addWidget(_killProcesses);
+
+        _killTrays = new QPushButton("Kill trays");
+        _killTrays->setObjectName("killtrays");
+        _killTrays->setToolTip("Kills the Tray application on the selected nodes");
+        connect(
+            _killTrays, &QPushButton::clicked,
+            [this]() {
+                performAction(
+                    "Kill TRAY applications", "kill the TRAY on", true,
+                    &ClustersWidget::killTray
+                );
+            }
+        );
+        actions->addWidget(_killTrays);
+
+        _restartNodes = new QPushButton("Restart nodes");
+        _restartNodes->setObjectName("restartnodes");
+        _restartNodes->setToolTip("Restarts the selected nodes");
+        connect(
+            _restartNodes, &QPushButton::clicked,
+            [this]() {
+                performAction(
+                    "Restart nodes", "restart", true, &ClustersWidget::restartNode
+                );
+            }
+        );
+        actions->addWidget(_restartNodes);
+
+        if (showShutdownButton) {
+            _shutdownNodes = new QPushButton("Shutdown nodes");
+            _shutdownNodes->setObjectName("shutdownnodes");
+            _shutdownNodes->setToolTip("Shuts down the selected nodes");
+            connect(
+                _shutdownNodes, &QPushButton::clicked,
+                [this]() {
+                    performAction(
+                        "Shut down nodes", "shut down", true,
+                        &ClustersWidget::shutdownNode
+                    );
+                }
+            );
+            actions->addWidget(_shutdownNodes);
+        }
+
+        layout->addLayout(actions);
+    }
+
+    selectionChanged();
 }
 
-void ClustersWidget::connectedStatusChanged(Cluster::ID clusterId, Node::ID nodeId) {
-    const auto it = _clusterWidgets.find(clusterId);
-    assert(it != _clusterWidgets.end());
-    it->second->updateConnectionStatus(nodeId);
+void ClustersWidget::connectedStatusChanged(Cluster::ID, Node::ID nodeId) {
+    const auto it = _nodeWidgets.find(nodeId);
+    assert(it != _nodeWidgets.end());
+    it->second->updateConnectionStatus();
+
+    // The action buttons depend on whether any of the selected nodes are connected
+    selectionChanged();
+}
+
+void ClustersWidget::toggleCluster(Cluster::ID id) {
+    const Cluster* cluster = data::findCluster(id);
+    assert(cluster);
+    std::vector<const Node*> nodes = data::findNodesForCluster(*cluster);
+
+    const bool allSelected = std::ranges::all_of(
+        nodes,
+        [this](const Node* n) { return _nodeWidgets.at(n->id)->isSelected(); }
+    );
+    for (const Node* n : nodes) {
+        _nodeWidgets.at(n->id)->setSelected(!allSelected);
+    }
+    selectionChanged();
+}
+
+void ClustersWidget::selectionChanged() {
+    for (const auto& [clusterId, button] : _clusterButtons) {
+        const Cluster* cluster = data::findCluster(clusterId);
+        assert(cluster);
+        std::vector<const Node*> nodes = data::findNodesForCluster(*cluster);
+
+        const auto nSelected = std::ranges::count_if(
+            nodes,
+            [this](const Node* n) { return _nodeWidgets.at(n->id)->isSelected(); }
+        );
+        const char* selection = [&]() {
+            if (nSelected == 0) {
+                return "none";
+            }
+            else if (nSelected == static_cast<std::ptrdiff_t>(nodes.size())) {
+                return "all";
+            }
+            else {
+                return "partial";
+            }
+        }();
+
+        if (button->property("selection").toString() != selection) {
+            button->setProperty("selection", selection);
+            button->style()->unpolish(button);
+            button->style()->polish(button);
+        }
+    }
+
+    std::vector<const Node*> selected = selectedNodes();
+    const bool anyConnected = std::ranges::any_of(selected, &Node::isConnected);
+
+    _selectionLabel->setText(QString::fromStdString(std::format(
+        "{} of {} nodes selected", selected.size(), _nodeWidgets.size()
+    )));
+
+    _killProcesses->setEnabled(anyConnected);
+    _killTrays->setEnabled(anyConnected);
+    _restartNodes->setEnabled(anyConnected);
+    if (_shutdownNodes) {
+        _shutdownNodes->setEnabled(anyConnected);
+    }
+}
+
+void ClustersWidget::performAction(const std::string& title, const std::string& verb,
+                                   bool askTwice, void (ClustersWidget::*signal)(Node::ID))
+{
+    std::vector<const Node*> nodes = selectedNodes();
+    const size_t nSelected = nodes.size();
+    std::erase_if(nodes, [](const Node* n) { return !n->isConnected; });
+    if (nodes.empty()) {
+        return;
+    }
+
+    std::string names;
+    for (const Node* n : nodes) {
+        names += names.empty() ? n->name : ", " + n->name;
+    }
+
+    std::string text = nodes.size() == 1 ?
+        std::format("Are you sure you want to {} '{}'?", verb, names) :
+        std::format(
+            "Are you sure you want to {} these {} nodes?\n\n{}", verb, nodes.size(), names
+        );
+    if (const size_t nSkipped = nSelected - nodes.size(); nSkipped > 0) {
+        text += std::format(
+            "\n\n{} selected {} not connected and will be skipped",
+            nSkipped, nSkipped == 1 ? "node is" : "nodes are"
+        );
+    }
+
+    QMessageBox box;
+    box.setText(QString::fromStdString(title));
+    box.setInformativeText(QString::fromStdString(text));
+    box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
+    box.setDefaultButton(QMessageBox::Ok);
+    if (box.exec() != QMessageBox::Ok) {
+        return;
+    }
+
+    if (askTwice) {
+        box.setInformativeText(QString::fromStdString("AGAIN: " + text));
+        if (box.exec() != QMessageBox::Ok) {
+            return;
+        }
+    }
+
+    for (const Node* n : nodes) {
+        emit (this->*signal)(n->id);
+    }
+}
+
+std::vector<const Node*> ClustersWidget::selectedNodes() const {
+    std::vector<const Node*> res;
+    for (const Node* n : data::nodes()) {
+        const auto it = _nodeWidgets.find(n->id);
+        if (it != _nodeWidgets.end() && it->second->isSelected()) {
+            res.push_back(n);
+        }
+    }
+    return res;
 }
 
 } // namespace ctroll

@@ -529,30 +529,17 @@ void MainWindow::createDataWidgets(const std::vector<std::string>& selectedTags)
         _clustersWidget, &ClustersWidget::connectedStatusChanged
     );
     connect(
-        _clustersWidget, QOverload<Node::ID>::of(&ClustersWidget::killProcesses),
+        _clustersWidget, &ClustersWidget::killProcesses,
         this, QOverload<Node::ID>::of(&MainWindow::killAllProcesses)
     );
-    connect(
-        _clustersWidget, QOverload<Cluster::ID>::of(&ClustersWidget::killProcesses),
-        this, QOverload<Cluster::ID>::of(&MainWindow::killAllProcesses)
-    );
     connect(_clustersWidget, &ClustersWidget::killTray, this, &MainWindow::killTray);
-    connect(_clustersWidget, &ClustersWidget::killTrays, this, &MainWindow::killTrays);
     connect(
         _clustersWidget, &ClustersWidget::restartNode,
         this, &MainWindow::restartNode
     );
     connect(
-        _clustersWidget, &ClustersWidget::restartNodes,
-        this, &MainWindow::restartNodes
-    );
-    connect(
         _clustersWidget, &ClustersWidget::shutdownNode,
         this, &MainWindow::shutdownNode
-    );
-    connect(
-        _clustersWidget, &ClustersWidget::shutdownNodes,
-        this, &MainWindow::shutdownNodes
     );
 
 
@@ -885,35 +872,6 @@ void MainWindow::killTray(Node::ID id) const {
     _clusterConnectionHandler.sendMessage(*node, command);
 }
 
-void MainWindow::killTrays(Cluster::ID id) const {
-    Log("Sending", std::format("Send message to kill Trays on {}", id.v));
-
-    std::vector<const Node*> nodes;
-    if (id.v == -1) {
-        // Send kill command to all clusters
-        for (const Cluster* cluster : data::clusters()) {
-            std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::ranges::copy(ns, std::back_inserter(nodes));
-        }
-
-        // We have probably picked up a number of duplicates in this process as nodes can
-        // be specified in multiple clusters
-        std::ranges::sort(nodes);
-        const auto [first, last] = std::ranges::unique(nodes);
-        nodes.erase(first, last);
-    }
-    else {
-        // We want to send the kill command only to the nodes of a specific cluster
-        const Cluster* cluster = data::findCluster(id);
-        nodes = data::findNodesForCluster(*cluster);
-    }
-
-    for (const Node* node : nodes) {
-        common::KillTrayMessage command;
-        _clusterConnectionHandler.sendMessage(*node, command);
-    }
-}
-
 void MainWindow::restartNode(Node::ID id) const {
     Log("Sending", std::format("Send message to restart node {}", id.v));
     const Node* node = data::findNode(id);
@@ -923,35 +881,6 @@ void MainWindow::restartNode(Node::ID id) const {
     _clusterConnectionHandler.sendMessage(*node, command);
 }
 
-void MainWindow::restartNodes(Cluster::ID id) const {
-    Log("Sending", std::format("Send message to restart nodes on {}", id.v));
-
-    std::vector<const Node*> nodes;
-    if (id.v == -1) {
-        // Send kill command to all clusters
-        for (const Cluster* cluster : data::clusters()) {
-            std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::ranges::copy(ns, std::back_inserter(nodes));
-        }
-
-        // We have probably picked up a number of duplicates in this process as nodes can
-        // be specified in multiple clusters
-        std::ranges::sort(nodes);
-        const auto [first, last] = std::ranges::unique(nodes);
-        nodes.erase(first, last);
-    }
-    else {
-        // We want to send the kill command only to the nodes of a specific cluster
-        const Cluster* cluster = data::findCluster(id);
-        nodes = data::findNodesForCluster(*cluster);
-    }
-
-    for (const Node* node : nodes) {
-        common::RestartNodeMessage command;
-        _clusterConnectionHandler.sendMessage(*node, command);
-    }
-}
-
 void MainWindow::shutdownNode(Node::ID id) const {
     Log("Sending", std::format("Send message to shut down node {}", id.v));
     const Node* node = data::findNode(id);
@@ -959,35 +888,6 @@ void MainWindow::shutdownNode(Node::ID id) const {
 
     common::ShutdownNodeMessage command;
     _clusterConnectionHandler.sendMessage(*node, command);
-}
-
-void MainWindow::shutdownNodes(Cluster::ID id) const {
-    Log("Sending", std::format("Send message to shut down nodes on {}", id.v));
-
-    std::vector<const Node*> nodes;
-    if (id.v == -1) {
-        // Send kill command to all clusters
-        for (const Cluster* cluster : data::clusters()) {
-            std::vector<const Node*> ns = data::findNodesForCluster(*cluster);
-            std::ranges::copy(ns, std::back_inserter(nodes));
-        }
-
-        // We have probably picked up a number of duplicates in this process as nodes can
-        // be specified in multiple clusters
-        std::ranges::sort(nodes);
-        const auto [first, last] = std::ranges::unique(nodes);
-        nodes.erase(first, last);
-    }
-    else {
-        // We want to send the kill command only to the nodes of a specific cluster
-        const Cluster* cluster = data::findCluster(id);
-        nodes = data::findNodesForCluster(*cluster);
-    }
-
-    for (const Node* node : nodes) {
-        common::ShutdownNodeMessage command;
-        _clusterConnectionHandler.sendMessage(*node, command);
-    }
 }
 
 // The method that handles the closing event of the application window

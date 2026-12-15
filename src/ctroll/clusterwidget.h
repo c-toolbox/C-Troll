@@ -35,13 +35,14 @@
 #ifndef __CTROLL__CLUSTERWIDGET_H__
 #define __CTROLL__CLUSTERWIDGET_H__
 
-#include <QGroupBox>
-#include <QScrollArea>
+#include <QFrame>
 #include <QWidget>
 
 #include "cluster.h"
 #include "node.h"
 #include <map>
+#include <string>
+#include <vector>
 
 class QLabel;
 class QPushButton;
@@ -67,66 +68,43 @@ public:
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-class NodeWidget : public QGroupBox {
+/**
+ * Shows the name, connection status, and IP address of a single node. Clicking on the
+ * widget toggles whether the node is selected.
+ */
+class NodeWidget : public QFrame {
 Q_OBJECT
 public:
-    NodeWidget(const Node& node, bool showShutdownButton);
+    explicit NodeWidget(const Node& node);
 
     void updateConnectionStatus();
 
+    bool isSelected() const;
+    void setSelected(bool selected);
+
 signals:
-    void killProcesses(Node::ID id);
-    void killTray(Node::ID id);
-    void restartNode(Node::ID id);
-    void shutdownNode(Node::ID id);
+    void clicked();
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override;
 
 private:
     const Node::ID _nodeId;
+    bool _isSelected = false;
 
     ConnectionWidget* _connectionLabel = nullptr;
-    QPushButton* _killProcesses = nullptr;
-    QPushButton* _killTray = nullptr;
-    QPushButton* _restartNode = nullptr;
-    QPushButton* _shutdownNode = nullptr;
 };
 
 
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-class ClusterWidget : public QGroupBox {
-Q_OBJECT
-public:
-    ClusterWidget(const Cluster& cluster, bool showShutdownButton);
-
-    void updateConnectionStatus(Node::ID nodeId);
-
-signals:
-    void killProcesses(Node::ID id);
-    void killProcesses(Cluster::ID id);
-    void killTray(Node::ID id);
-    void killTrays(Cluster::ID id);
-    void restartNode(Node::ID id);
-    void restartNodes(Cluster::ID id);
-    void shutdownNode(Node::ID id);
-    void shutdownNodes(Cluster::ID id);
-
-private:
-    const Cluster::ID _clusterId;
-
-    ConnectionWidget* _connectionLabel = nullptr;
-    QPushButton* _killProcesses = nullptr;
-    QPushButton* _killTrays = nullptr;
-    QPushButton* _restartNodes = nullptr;
-    QPushButton* _shutdownNodes = nullptr;
-    std::map<Node::ID, NodeWidget*> _nodeWidgets;
-};
-
-
-//////////////////////////////////////////////////////////////////////////////////////////
-
-
-class ClustersWidget : public QScrollArea {
+/**
+ * Shows every node exactly once. Nodes are selected by clicking on them, or by clicking
+ * on one of the cluster buttons at the top, which selects all nodes of that cluster. The
+ * buttons at the bottom act on all selected nodes that are connected.
+ */
+class ClustersWidget : public QWidget {
 Q_OBJECT
 public:
     explicit ClustersWidget(bool showShutdownButton);
@@ -136,16 +114,32 @@ public slots:
 
 signals:
     void killProcesses(Node::ID id);
-    void killProcesses(Cluster::ID id);
     void killTray(Node::ID id);
-    void killTrays(Cluster::ID id);
     void restartNode(Node::ID id);
-    void restartNodes(Cluster::ID id);
     void shutdownNode(Node::ID id);
-    void shutdownNodes(Cluster::ID id);
 
 private:
-    std::map<Cluster::ID, ClusterWidget*> _clusterWidgets;
+    /// Selects all nodes of the cluster, or deselects them if they were all selected
+    void toggleCluster(Cluster::ID id);
+
+    /// Updates the cluster buttons, the selection label, and the action buttons
+    void selectionChanged();
+
+    /// Asks for confirmation, then sends the action to each selected, connected node.
+    /// Actions that cannot be undone easily ask a second time
+    void performAction(const std::string& title, const std::string& verb,
+        bool askTwice, void (ClustersWidget::*signal)(Node::ID));
+
+    std::vector<const Node*> selectedNodes() const;
+
+    std::map<Node::ID, NodeWidget*> _nodeWidgets;
+    std::map<Cluster::ID, QPushButton*> _clusterButtons;
+
+    QLabel* _selectionLabel = nullptr;
+    QPushButton* _killProcesses = nullptr;
+    QPushButton* _killTrays = nullptr;
+    QPushButton* _restartNodes = nullptr;
+    QPushButton* _shutdownNodes = nullptr;
 };
 
 } // namespace ctroll

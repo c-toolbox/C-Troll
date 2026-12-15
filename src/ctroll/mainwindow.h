@@ -100,11 +100,8 @@ private:
     void killAllProcesses(Cluster::ID id) const;
     void killAllProcesses(Node::ID id) const;
     void killTray(Node::ID id) const;
-    void killTrays(Cluster::ID id) const;
     void restartNode(Node::ID id) const;
-    void restartNodes(Cluster::ID id) const;
     void shutdownNode(Node::ID id) const;
-    void shutdownNodes(Cluster::ID id) const;
 
     void log(const common::LogEntry& entry);
 
