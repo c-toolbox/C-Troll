@@ -43,6 +43,8 @@
 #include <map>
 #include <string>
 
+namespace tray {
+
 class ProcessHandler : public QObject {
 Q_OBJECT
 public:
@@ -112,5 +114,7 @@ private:
 
     std::size_t _controllerDataHash = 0;
 };
+
+} // namespace tray
 
 #endif // __TRAY__PROCESSHANDLER_H__

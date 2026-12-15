@@ -44,6 +44,8 @@
 #include <QTcpSocket>
 #include <variant>
 
+namespace ctroll {
+
 class RestConnectionHandler : public QObject {
 Q_OBJECT
 public:
@@ -82,5 +84,7 @@ private:
     const bool _acceptOnlyLoopbackConnection = true;
     const std::string _secret;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL_RESTCONNECTIONHANDLER_H__

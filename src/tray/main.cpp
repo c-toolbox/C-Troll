@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
     }
 
 
-    MainWindow mw;
+    tray::MainWindow mw;
     if (pos.has_value()) {
         mw.move(pos->first, pos->second);
     }
@@ -124,9 +124,9 @@ int main(int argc, char** argv) {
         std::filesystem::current_path(std::filesystem::path(cfg).parent_path());
     }
 
-    Configuration config;
+    tray::Configuration config;
     try {
-        config = common::loadConfiguration<Configuration>(
+        config = common::loadConfiguration<tray::Configuration>(
             cfg,
             ":/schema/application/tray.schema.json"
         );
@@ -180,41 +180,44 @@ int main(int argc, char** argv) {
         timer->start(std::chrono::duration_cast<std::chrono::milliseconds>(freq));
     }
 
-    SocketHandler socketHandler = SocketHandler(config.port, config.allowedAddresses);
+    tray::SocketHandler socketHandler = tray::SocketHandler(
+        config.port,
+        config.allowedAddresses
+    );
 
-    ProcessHandler processHandler;
+    tray::ProcessHandler processHandler;
 
     QObject::connect(
-        &socketHandler, &SocketHandler::messageReceived,
-        &processHandler, &ProcessHandler::handleSocketMessage
+        &socketHandler, &tray::SocketHandler::messageReceived,
+        &processHandler, &tray::ProcessHandler::handleSocketMessage
     );
     QObject::connect(
-        &socketHandler, &SocketHandler::newConnection,
-        &processHandler, &ProcessHandler::newConnection
+        &socketHandler, &tray::SocketHandler::newConnection,
+        &processHandler, &tray::ProcessHandler::newConnection
     );
     QObject::connect(
-        &processHandler, &ProcessHandler::sendSocketMessage,
-        &socketHandler, &SocketHandler::sendMessage
+        &processHandler, &tray::ProcessHandler::sendSocketMessage,
+        &socketHandler, &tray::SocketHandler::sendMessage
     );
     QObject::connect(
-        &processHandler, &ProcessHandler::closeApplication,
+        &processHandler, &tray::ProcessHandler::closeApplication,
         &app, &QCoreApplication::quit, Qt::QueuedConnection
     );
     QObject::connect(
-        &socketHandler, &SocketHandler::newConnection,
-        &mw, &MainWindow::newConnection
+        &socketHandler, &tray::SocketHandler::newConnection,
+        &mw, &tray::MainWindow::newConnection
     );
     QObject::connect(
-        &socketHandler, &SocketHandler::closedConnection,
-        &mw, &MainWindow::closedConnection
+        &socketHandler, &tray::SocketHandler::closedConnection,
+        &mw, &tray::MainWindow::closedConnection
     );
     QObject::connect(
-        &processHandler, &ProcessHandler::startedProcess,
-        &mw, &MainWindow::newProcess
+        &processHandler, &tray::ProcessHandler::startedProcess,
+        &mw, &tray::MainWindow::newProcess
     );
     QObject::connect(
-        &processHandler, &ProcessHandler::closedProcess,
-        &mw, &MainWindow::endedProcess
+        &processHandler, &tray::ProcessHandler::closedProcess,
+        &mw, &tray::MainWindow::endedProcess
     );
 
     // This looks a bit weird, but here it goes:  There might be an unexpected exception
@@ -235,8 +238,9 @@ int main(int argc, char** argv) {
 
             common::ErrorOccurredMessage message;
             message.error = e.what();
-            std::array<SocketHandler::MessageLog, 3> mls = socketHandler.lastMessages();
-            for (const SocketHandler::MessageLog& m : mls) {
+            std::array<tray::SocketHandler::MessageLog, 3> mls =
+                socketHandler.lastMessages();
+            for (const tray::SocketHandler::MessageLog& m : mls) {
                 std::string msg = std::format(
                     "{} ({}): {}", m.time, m.peer, m.message.dump()
                 );
@@ -251,8 +255,9 @@ int main(int argc, char** argv) {
             Log("Debug", "Last received messages:");
             common::ErrorOccurredMessage message;
             message.error = "Unknown exception";
-            std::array<SocketHandler::MessageLog, 3> mls = socketHandler.lastMessages();
-            for (const SocketHandler::MessageLog& m : mls) {
+            std::array<tray::SocketHandler::MessageLog, 3> mls =
+                socketHandler.lastMessages();
+            for (const tray::SocketHandler::MessageLog& m : mls) {
                 std::string msg = std::format(
                     "{} ({}): {}", m.time, m.peer, m.message.dump()
                 );

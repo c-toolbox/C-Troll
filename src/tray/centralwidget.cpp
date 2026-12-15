@@ -47,6 +47,8 @@ namespace {
     }
 } // namespace
 
+namespace tray {
+
 CentralWidget::CentralWidget() {
     QLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -170,3 +172,5 @@ void CentralWidget::updateLabel(ConnectionInfo& ci) {
     std::string msg = std::format("{} (x{})", ci.peerAddress, ci.nConnections);
     ci.label->setText(QString::fromStdString(msg));
 }
+
+} // namespace tray

@@ -47,7 +47,7 @@ struct Cluster;
 class QBoxLayout;
 class QMenu;
 
-namespace programs {
+namespace ctroll::programs {
 
 class ProgramButton : public QPushButton {
 Q_OBJECT
@@ -235,6 +235,6 @@ private:
     std::map<Program::ID, VisibilityInfo> _visibilities;
 };
 
-} // namespace programs
+} // namespace ctroll::programs
 
 #endif // __CTROLL__PROGRAMWIDGET_H__

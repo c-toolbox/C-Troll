@@ -48,6 +48,8 @@
 struct Cluster;
 struct Node;
 
+namespace ctroll {
+
 class ClusterConnectionHandler : public QObject {
 Q_OBJECT
 public:
@@ -71,5 +73,7 @@ private:
 
     std::map<Node::ID, std::unique_ptr<common::JsonSocket>> _sockets;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__CLUSTERCONNECTIONHANDLER_H__

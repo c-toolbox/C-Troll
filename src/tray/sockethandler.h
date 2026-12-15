@@ -46,6 +46,8 @@
 
 namespace common { class JsonSocket; }
 
+namespace tray {
+
 class SocketHandler : public QObject {
 Q_OBJECT
 public:
@@ -81,5 +83,7 @@ private:
 
     std::array<MessageLog, 3> _lastMessages;
 };
+
+} // namespace tray
 
 #endif // __TRAY__SOCKETHANDLER_H__

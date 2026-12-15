@@ -73,6 +73,8 @@ namespace {
     }
 } // namespace
 
+namespace tray {
+
 ProcessHandler::ProcessHandler() {
     Debug("Creating process handler");
 }
@@ -203,7 +205,7 @@ void ProcessHandler::handleSocketMessage(const nlohmann::json& message,
 void ProcessHandler::handlerErrorOccurred(QProcess::ProcessError error) {
     QProcess* process = qobject_cast<QProcess*>(QObject::sender());
     std::string err = QMetaEnum::fromType<QProcess::ProcessError>().valueToKey(error);
-    Log("Process Error", err);
+    ::Log("Process Error", err);
 
     // Find specifc value in process map i.e. process
     const auto p = processIt(process);
@@ -471,3 +473,5 @@ ProcessHandler::ProcessInfo ProcessHandler::removeProcess(
     }
     return info;
 }
+
+} // namespace tray

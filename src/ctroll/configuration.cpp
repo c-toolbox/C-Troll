@@ -54,6 +54,8 @@ namespace {
     constexpr std::string_view KeyRestAllowCustomPrograms = "allowCustomPrograms";
 } // namespace
 
+namespace ctroll {
+
 void to_json(nlohmann::json& j, const Configuration& c) {
     to_json(j, static_cast<const BaseConfiguration&>(c));
 
@@ -185,3 +187,5 @@ void from_json(const nlohmann::json& j, Configuration& c) {
         c.restGeneral = r;
     }
 }
+
+} // namespace ctroll

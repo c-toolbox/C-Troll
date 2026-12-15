@@ -50,6 +50,8 @@
 #include <fstream>
 #include <random>
 
+namespace ctroll {
+
 ColorWidget::ColorWidget(Color color)
     : _color(std::move(color))
 {
@@ -641,3 +643,5 @@ std::vector<Color> SettingsWidget::tagColors() const {
     }
     return tagColors;
 }
+
+} // namespace ctroll

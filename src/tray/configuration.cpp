@@ -46,6 +46,8 @@ namespace {
     constexpr std::string_view KeyLogRotation = "logRotation";
 } // namespace
 
+namespace tray {
+
 void to_json(nlohmann::json& j, const Configuration& c) {
     j[common::KeyVersion] = config::TrayFileVersion;
     j[KeyPort] = c.port;
@@ -75,3 +77,5 @@ void from_json(const nlohmann::json& j, Configuration& c) {
         c.logRotation = it->get<common::LogRotation>();
     }
 }
+
+} // namespace tray

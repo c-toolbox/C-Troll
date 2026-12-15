@@ -202,13 +202,15 @@ namespace {
         const std::string& program = params.at(KeyProgram);
         const std::string& configuration = params.at(KeyConfiguration);
 
-        const Cluster* c = data::findCluster(cluster);
-        const Program* p = data::findProgram(program);
+        const Cluster* c = ctroll::data::findCluster(cluster);
+        const Program* p = ctroll::data::findProgram(program);
         const Program::Configuration* conf =
-            p != nullptr ? data::findConfigurationForProgram(*p, configuration) : nullptr;
+            p != nullptr ? ctroll::data::findConfigurationForProgram(*p, configuration) : nullptr;
         return { c, p, conf };
     }
 } // namespace
+
+namespace ctroll {
 
 RestConnectionHandler::RestConnectionHandler(QObject* parent, int port,
                                              bool acceptOnlyLoopbackConnection,
@@ -223,11 +225,11 @@ RestConnectionHandler::RestConnectionHandler(QObject* parent, int port,
         ""
     )
 {
-    Log("Status", std::format("REST API listening on port: {}", port));
+    ::Log("Status", std::format("REST API listening on port: {}", port));
 
     const bool success = _server.listen(QHostAddress::Any, static_cast<quint16>(port));
     if (!success) {
-        Log("Error", std::format("Listening to REST API on port {} failed", port));
+        ::Log("Error", std::format("Listening to REST API on port {} failed", port));
         return;
     }
 
@@ -255,7 +257,7 @@ void RestConnectionHandler::newConnectionEstablished() {
 void RestConnectionHandler::handleNewConnection() {
     QTcpSocket* socket = dynamic_cast<QTcpSocket*>(QObject::sender());
     if (!socket) {
-        Log(
+        ::Log(
             "RestConnectionHandler::handleNewConnection",
             "Received a message from an unexpected sender type"
         );
@@ -645,3 +647,5 @@ void RestConnectionHandler::handleApiInfoMessage(QTcpSocket& socket) {
 
     sendJSONResponse(socket, Response::Ok, result);
 }
+
+} // namespace ctroll

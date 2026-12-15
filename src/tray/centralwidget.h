@@ -44,6 +44,8 @@
 class QLabel;
 class QTextEdit;
 
+namespace tray {
+
 class CentralWidget : public QWidget {
 Q_OBJECT
 public:
@@ -80,5 +82,7 @@ private:
     QLayout* _processesLayout = nullptr;
     std::map<int, QLabel*> _processes;
 };
+
+} // namespace tray
 
 #endif // __TRAY__CENTRALWIDGET_H__

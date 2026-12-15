@@ -44,6 +44,8 @@
 #include <string>
 #include <vector>
 
+namespace ctroll {
+
 /// This structure represents the configuration loaded at startup
 struct Configuration : public BaseConfiguration {
     /// The timeout after which the information of a successful process is removed
@@ -84,5 +86,7 @@ struct Configuration : public BaseConfiguration {
 
 void to_json(nlohmann::json& j, const Configuration& c);
 void from_json(const nlohmann::json& j, Configuration& c);
+
+} // namespace ctroll
 
 #endif // __CTROLL_CONFIGURATION_H__

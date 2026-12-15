@@ -71,6 +71,8 @@ namespace {
     }
 } // namespace
 
+namespace ctroll {
+
 ProcessWidget::ProcessWidget(Process::ID processId,
                              const std::chrono::milliseconds& timeout)
     : _processId(processId)
@@ -362,3 +364,5 @@ void ProcessesWidget::processRemoved(Process::ID processId) {
         _widgets.erase(processId);
     }
 }
+
+} // namespace ctroll

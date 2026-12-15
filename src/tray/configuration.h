@@ -41,6 +41,8 @@
 #include <string>
 #include <vector>
 
+namespace tray {
+
 struct Configuration {
     /// The port on which this Tray should listen to incoming connections
     int port = 5000;
@@ -62,5 +64,7 @@ struct Configuration {
 
 void to_json(nlohmann::json& j, const Configuration& c);
 void from_json(const nlohmann::json& j, Configuration& c);
+
+} // namespace tray
 
 #endif // __TRAY__CONFIGURATION_H__

@@ -49,6 +49,8 @@
 #include <mutex>
 #include <string>
 
+namespace ctroll {
+
 class ClustersWidget;
 class ProcessesWidget;
 class RestConnectionHandler;
@@ -121,5 +123,7 @@ private:
     bool _isClosingApplication = false;
     bool _shouldShowDifferentDataHashMessage = false;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__MAINWINDOW_H__

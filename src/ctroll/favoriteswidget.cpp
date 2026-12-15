@@ -51,7 +51,7 @@ namespace {
     constexpr int ButtonHeight = 100;
 } // namespace
 
-namespace programs {
+namespace ctroll::programs {
 
 bool hasFavorites() {
     const std::vector<const Program*> programs = data::programs();
@@ -165,4 +165,4 @@ void FavoritesWidget::connectedStatusChanged(Cluster::ID cluster, Node::ID) {
     }
 }
 
-} // namespace programs
+} // namespace ctroll::programs

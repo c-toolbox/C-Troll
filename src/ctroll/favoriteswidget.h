@@ -41,7 +41,7 @@
 #include "program.h"
 #include <vector>
 
-namespace programs {
+namespace ctroll::programs {
 
 class ProgramButton;
 
@@ -79,6 +79,6 @@ private:
     std::vector<ButtonInfo> _buttons;
 };
 
-} // namespace programs
+} // namespace ctroll::programs
 
 #endif // __CTROLL__FAVORITESWIDGET_H__

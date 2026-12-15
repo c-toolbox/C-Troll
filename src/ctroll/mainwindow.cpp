@@ -60,6 +60,8 @@
 #include <string_view>
 #include <thread>
 
+namespace ctroll {
+
 MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration config)
     : _trayIcon(QIcon(":/images/C_transparent.png"), this)
 {
@@ -942,3 +944,5 @@ void MainWindow::hideEvent(QHideEvent*) {
     _showAction->setVisible(true);
     _hideAction->setVisible(false);
 }
+
+} // namespace ctroll

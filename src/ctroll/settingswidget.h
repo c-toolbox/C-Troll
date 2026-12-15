@@ -48,6 +48,8 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 
+namespace ctroll {
+
 class ColorWidget : public QWidget {
 Q_OBJECT
 public:
@@ -127,5 +129,7 @@ private:
     Configuration _configuration;
     const std::string _configurationFilePath;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__SETTINGSWIDGET_H__

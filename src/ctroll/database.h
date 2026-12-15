@@ -46,7 +46,7 @@
 #include <string_view>
 #include <vector>
 
-namespace data {
+namespace ctroll::data {
 
 [[nodiscard]] std::vector<const Cluster*> clusters();
 [[nodiscard]] std::vector<const Node*> nodes();
@@ -89,6 +89,6 @@ void setTagColors(std::vector<Color> colors);
 
 [[nodiscard]] std::size_t dataHash();
 
-} // namespace data
+} // namespace ctroll::data
 
 #endif // __CTROLL__DATABASE_H__

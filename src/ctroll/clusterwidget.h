@@ -46,6 +46,8 @@
 class QLabel;
 class QPushButton;
 
+namespace ctroll {
+
 class ConnectionWidget : public QWidget {
 Q_OBJECT
 public:
@@ -145,5 +147,7 @@ signals:
 private:
     std::map<Cluster::ID, ClusterWidget*> _clusterWidgets;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__CLUSTERWIDGET_H__

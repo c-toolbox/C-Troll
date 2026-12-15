@@ -63,6 +63,8 @@ namespace {
     }
 } // namespace
 
+namespace tray {
+
 SocketHandler::SocketHandler(int port, const std::vector<std::string>& allowedAddresses)
     : _allowList(allowedAddresses)
     , _allowAnyAddress(allowedAddresses.empty())
@@ -212,3 +214,5 @@ void SocketHandler::newConnectionEstablished() {
         emit newConnection(socket->peerAddress());
     }
 }
+
+} // namespace tray

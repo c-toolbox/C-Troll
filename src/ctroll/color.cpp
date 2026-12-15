@@ -43,6 +43,8 @@ namespace {
     constexpr std::string_view KeyTagColorsTag = "tag";
 } // namespace
 
+namespace ctroll {
+
 void to_json(nlohmann::json& j, const Color& c) {
     j[KeyTagColorsRed] = c.r;
     j[KeyTagColorsGreen] = c.g;
@@ -62,3 +64,5 @@ void from_json(const nlohmann::json& j, Color& c) {
         it->get_to(c.tag);
     }
 }
+
+} // namespace ctroll

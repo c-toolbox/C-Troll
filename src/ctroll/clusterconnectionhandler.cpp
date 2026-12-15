@@ -56,6 +56,8 @@ namespace {
     }
 } // namespace
 
+namespace ctroll {
+
 ClusterConnectionHandler::~ClusterConnectionHandler() {
     // We need to do the deletion this way since there will be messages pending for the
     // JsonSocket on the event queue (particuarly the signalling that the connection is
@@ -264,3 +266,5 @@ void ClusterConnectionHandler::sendMessage(const Node& node, nlohmann::json msg)
 
     it->second->write(msg);
 }
+
+} // namespace ctroll

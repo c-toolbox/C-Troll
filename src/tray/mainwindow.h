@@ -41,12 +41,15 @@
 #include <QIcon>
 #include <QSystemTrayIcon>
 
-class CentralWidget;
 class QAction;
 class QCloseEvent;
 class QEvent;
 class QHideEvent;
 class QShowEvent;
+
+namespace tray {
+
+class CentralWidget;
 
 class MainWindow : public QMainWindow {
 Q_OBJECT
@@ -84,5 +87,7 @@ private:
     QIcon _onlineIcon;
     QIcon _offlineIcon;
 };
+
+} // namespace tray
 
 #endif // __TRAY__MAINWINDOW_H__

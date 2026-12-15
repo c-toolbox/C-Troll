@@ -39,6 +39,8 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+namespace ctroll {
+
 LogWidget::LogWidget() {
     QBoxLayout* layout = new QVBoxLayout(this);
     layout->addWidget(&_message, 1);
@@ -66,3 +68,5 @@ LogWidget::LogWidget() {
 void LogWidget::appendMessage(std::string msg) {
     _message.append(QString::fromStdString(std::move(msg)));
 }
+
+} // namespace ctroll

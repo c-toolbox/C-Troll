@@ -37,6 +37,8 @@
 
 #include <nlohmann/json.hpp>
 
+namespace ctroll {
+
 struct Color {
     bool operator==(const Color& rhs) const noexcept = default;
 
@@ -48,5 +50,7 @@ struct Color {
 
 void to_json(nlohmann::json& j, const Color& c);
 void from_json(const nlohmann::json& j, Color& c);
+
+} // namespace ctroll
 
 #endif // __CTROLL__COLOR_H__

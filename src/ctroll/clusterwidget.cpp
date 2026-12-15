@@ -47,6 +47,8 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+namespace ctroll {
+
 void ConnectionWidget::setStatus(Status status) {
     std::string string = [](Status s) {
         switch (s) {
@@ -496,3 +498,5 @@ void ClustersWidget::connectedStatusChanged(Cluster::ID clusterId, Node::ID node
     assert(it != _clusterWidgets.end());
     it->second->updateConnectionStatus(nodeId);
 }
+
+} // namespace ctroll

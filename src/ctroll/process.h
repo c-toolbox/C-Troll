@@ -41,6 +41,8 @@
 #include "typedid.h"
 #include <optional>
 
+namespace ctroll {
+
 struct Process {
     using ID = TypedId<struct ProcessIdTag>;
 
@@ -70,5 +72,6 @@ private:
 std::optional<common::StartCommandMessage> startProcessCommand(const Process& process);
 common::ExitCommandMessage exitProcessCommand(const Process& process);
 
+} // namespace ctroll
 
 #endif // __CTROLL__PROCESS_H__

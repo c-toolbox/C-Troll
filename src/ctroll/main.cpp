@@ -196,9 +196,9 @@ int main(int argc, char** argv) {
         std::filesystem::current_path(std::filesystem::path(cfg).parent_path());
     }
 
-    Configuration config;
+    ctroll::Configuration config;
     try {
-        config = common::loadConfiguration<Configuration>(
+        config = common::loadConfiguration<ctroll::Configuration>(
             cfg,
             ":/schema/application/ctroll.schema.json"
         );
@@ -218,7 +218,7 @@ int main(int argc, char** argv) {
     bool shouldRestart = false;
 
     try {
-        MainWindow mw = MainWindow(defaultTags, config);
+        ctroll::MainWindow mw = ctroll::MainWindow(defaultTags, config);
         if (pos.has_value()) {
             mw.move(pos->first, pos->second);
         }
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
         );
         timer->start(std::chrono::milliseconds(1000));
 
-        shouldRestart = app.exec() == MainWindow::RestartExitCode;
+        shouldRestart = app.exec() == ctroll::MainWindow::RestartExitCode;
     }
     catch (const std::exception& e) {
         QMessageBox::critical(nullptr, "Exception", e.what());

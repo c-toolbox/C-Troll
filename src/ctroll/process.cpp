@@ -40,6 +40,8 @@
 #include <algorithm>
 #include <assert.h>
 
+namespace ctroll {
+
 std::optional<common::StartCommandMessage> startProcessCommand(const Process& process) {
     const Program* program = data::findProgram(process.programId);
     if (!program) {
@@ -161,3 +163,5 @@ Process::Process(ID id_, Program::ID programId_,
 void Process::setNextIdIfHigher(int id) {
     nextId = std::max(nextId, id);
 }
+
+} // namespace ctroll

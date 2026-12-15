@@ -44,16 +44,16 @@ namespace {
     std::vector<std::unique_ptr<Cluster>> gClusters;
     std::vector<std::unique_ptr<Node>> gNodes;
     std::vector<std::unique_ptr<Program>> gPrograms;
-    std::vector<std::unique_ptr<Process>> gProcesses;
+    std::vector<std::unique_ptr<ctroll::Process>> gProcesses;
 
     std::set<std::string> gTags;
 
-    std::vector<Color> gTagColors;
+    std::vector<ctroll::Color> gTagColors;
 
     std::size_t gDataHash = 0;
 } // namespace
 
-namespace data {
+namespace ctroll::data {
 
 std::vector<const Cluster*> clusters() {
     std::vector<const Cluster*> clusters;
@@ -522,4 +522,4 @@ std::size_t dataHash() {
     return gDataHash;
 }
 
-} // namespace data
+} // namespace ctroll::data

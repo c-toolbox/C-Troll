@@ -40,6 +40,8 @@
 #include <QTextEdit>
 #include <string>
 
+namespace ctroll {
+
 class LogWidget : public QWidget {
 public:
     LogWidget();
@@ -49,5 +51,7 @@ public:
 private:
     QTextEdit _message;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__LOGWIDGET_H__

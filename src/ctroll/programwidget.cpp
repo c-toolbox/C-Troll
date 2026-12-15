@@ -52,7 +52,7 @@
 #include <ranges>
 #include <set>
 
-namespace programs {
+namespace ctroll::programs {
 
 ProgramButton::ProgramButton(const Cluster* cluster,
                              const Program::Configuration* configuration,
@@ -813,4 +813,4 @@ void ProgramsWidget::updatedVisibilityState() {
     }
 }
 
-} // namespace programs
+} // namespace ctroll::programs

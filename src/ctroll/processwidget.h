@@ -50,6 +50,8 @@ class QPushButton;
 class QScrollArea;
 class QTimer;
 
+namespace ctroll {
+
 class ProcessWidget : public QWidget {
 Q_OBJECT
 public:
@@ -115,5 +117,7 @@ private:
     const std::chrono::milliseconds& _processTimeout;
     std::map<Process::ID, ProcessWidget*> _widgets;
 };
+
+} // namespace ctroll
 
 #endif // __CTROLL__PROCESSWIDGET_H__

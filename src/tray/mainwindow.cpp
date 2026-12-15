@@ -44,6 +44,8 @@
 #include <QMenu>
 #include <QVBoxLayout>
 
+namespace tray {
+
 MainWindow::MainWindow()
     : _onlineIcon(":/images/tray_online_cog.png")
     , _offlineIcon(":/images/tray_offline_cog.png")
@@ -157,3 +159,5 @@ void MainWindow::hideEvent(QHideEvent*) {
     _showAction->setVisible(true);
     _hideAction->setVisible(false);
 }
+
+} // namespace tray
