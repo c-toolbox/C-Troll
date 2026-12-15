@@ -187,6 +187,8 @@ ctroll--ClustersWidget  QPushButton#cluster {
   font-size: 12pt;
   min-height: 2em;
   border-radius: 4px;
+  /* Same width as the selected states so that selecting doesn't change the size */
+  border-width: 2px;
 }
 
 ctroll--ClustersWidget  QPushButton#cluster[selection="partial"] {
