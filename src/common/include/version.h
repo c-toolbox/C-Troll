@@ -61,10 +61,10 @@
 
 namespace app {
     constexpr int MajorVersion = 3;
-    constexpr int MinorVersion = 0;
+    constexpr int MinorVersion = 1;
     constexpr int PatchVersion = 0;
 
-    constexpr std::string_view Version = "3.0.0";
+    constexpr std::string_view Version = "3.1.0";
 } // namespace app
 
 

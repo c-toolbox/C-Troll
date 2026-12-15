@@ -44,7 +44,7 @@ else ()
   set(ENV{VCPKG_BINARY_SOURCES} "default;${OPENSPACE_VCPKG_CACHE},read")
 endif ()
 
-project(C-Troll VERSION 3.0.0)
+project(C-Troll VERSION 3.1.0)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/bin)
 
