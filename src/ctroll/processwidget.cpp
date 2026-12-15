@@ -80,24 +80,31 @@ ProcessWidget::ProcessWidget(Process::ID processId,
 {
     const Process* process = data::findProcess(_processId);
     assert(process);
+
+    // The data files might have changed since the process was started, so the objects
+    // that the process refers to might no longer exist. The names are copied as the
+    // objects themselves are replaced whenever the data files are reloaded
     const Program* program = data::findProgram(process->programId);
-    assert(program);
-    const Program::Configuration* configuration = data::findConfigurationForProgram(
-        *program,
-        process->configurationId
-    );
-    assert(configuration);
+    const Program::Configuration* configuration =
+        program ?
+        data::findConfigurationForProgram(*program, process->configurationId) :
+        nullptr;
     const Cluster* cluster = data::findCluster(process->clusterId);
-    assert(cluster);
-
     const Node* node = data::findNode(process->nodeId);
-    assert(node);
 
+    auto nameOf = [](const auto* object, int id) {
+        return object ? object->name : std::format("<unknown {}>", id);
+    };
+    const std::string programName = nameOf(program, process->programId.v);
+    const std::string configurationName =
+        nameOf(configuration, process->configurationId.v);
+    const std::string clusterName = nameOf(cluster, process->clusterId.v);
+    const std::string nodeName = nameOf(node, process->nodeId.v);
 
-    _programInfo = new QLabel(QString::fromStdString(program->name));
-    _configurationInfo = new QLabel(QString::fromStdString(configuration->name));
-    _clusterInfo = new QLabel(QString::fromStdString(cluster->name));
-    _nodeInfo = new QLabel(QString::fromStdString(node->name));
+    _programInfo = new QLabel(QString::fromStdString(programName));
+    _configurationInfo = new QLabel(QString::fromStdString(configurationName));
+    _clusterInfo = new QLabel(QString::fromStdString(clusterName));
+    _nodeInfo = new QLabel(QString::fromStdString(nodeName));
     _processIdInfo = new QLabel(QString::number(process->id.v));
     _status = new QLabel(QString::fromStdString(statusToString(process->status)));
     _status->setObjectName("status");
@@ -107,7 +114,7 @@ ProcessWidget::ProcessWidget(Process::ID processId,
     {
         _showOutput = new QPushButton("Output");
         _showOutput->setCheckable(true);
-        _showOutput->setEnabled(program->shouldForwardMessages);
+        _showOutput->setEnabled(program && program->shouldForwardMessages);
         connect(
             _showOutput, &QPushButton::clicked,
             [output = _showOutput, messageContainer = _messageContainer]() {
@@ -120,10 +127,10 @@ ProcessWidget::ProcessWidget(Process::ID processId,
         _killProcess->setObjectName("kill");
         connect(
             _killProcess, &QPushButton::clicked,
-            [this, program, configuration, cluster]() {
+            [this, programName, configurationName, clusterName]() {
                 std::string text = std::format(
                     "Are you sure you want to kill '{}/{}' running on cluster '{}'?",
-                    program->name, configuration->name, cluster->name
+                    programName, configurationName, clusterName
                 );
 
                 QMessageBox box;

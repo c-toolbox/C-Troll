@@ -44,6 +44,7 @@
 #include <QAbstractSocket>
 #include <map>
 #include <memory>
+#include <string>
 
 struct Cluster;
 struct Node;
@@ -58,6 +59,11 @@ public:
     void initialize();
     void sendMessage(const Node& node, nlohmann::json message) const;
 
+    /// Brings the connections in line with the currently loaded Nodes. Connections to
+    /// Nodes whose address did not change are kept open, connections to Nodes that were
+    /// removed are closed, and new Nodes or Nodes with a changed address are connected
+    void updateNodes();
+
 signals:
     void connectedStatusChanged(Cluster::ID clusterId, Node::ID nodeId);
 
@@ -71,7 +77,17 @@ private:
     void handleSocketStateChange(Node::ID nodeId, QAbstractSocket::SocketState state);
     void handleMessage(nlohmann::json message, Node::ID nodeId);
 
-    std::map<Node::ID, std::unique_ptr<common::JsonSocket>> _sockets;
+    void connectToNode(const Node& node);
+    bool isCurrentSocket(Node::ID nodeId, const common::JsonSocket* socket) const;
+
+    struct Connection {
+        std::unique_ptr<common::JsonSocket> socket;
+        /// The address that the socket connects to, which is used to detect when the
+        /// address of the Node has changed
+        std::string ipAddress;
+        int port = -1;
+    };
+    std::map<Node::ID, Connection> _sockets;
 };
 
 } // namespace ctroll

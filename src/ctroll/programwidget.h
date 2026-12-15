@@ -45,6 +45,7 @@
 
 struct Cluster;
 class QBoxLayout;
+class QLineEdit;
 class QMenu;
 
 namespace ctroll::programs {
@@ -198,6 +199,10 @@ public:
     void processUpdated(Process::ID processId);
 
     void selectTags(std::vector<std::string> tags);
+    std::vector<std::string> selectedTags() const;
+
+    QString searchText() const;
+    void setSearchText(const QString& text);
 
 public slots:
     void connectedStatusChanged(Cluster::ID cluster, Node::ID node);
@@ -223,6 +228,7 @@ private:
     void tagsPicked(std::vector<std::string> tags);
     void updatedVisibilityState();
 
+    QLineEdit* _search = nullptr;
     TagsWidget* _availableTags = nullptr;
     TagsWidget* _selectedTags = nullptr;
 

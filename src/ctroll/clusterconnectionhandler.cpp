@@ -63,75 +63,124 @@ ClusterConnectionHandler::~ClusterConnectionHandler() {
     // JsonSocket on the event queue (particuarly the signalling that the connection is
     // closed.  So we keep the actual values around while the destructor is running and
     // only delete the sockets in the next tick (see `deleteLater`)
-    for (std::pair<const Node::ID, std::unique_ptr<common::JsonSocket>>& p : _sockets) {
-        QObject::disconnect(p.second.get());
-        p.second.release()->deleteLater();
+    for (std::pair<const Node::ID, Connection>& p : _sockets) {
+        QObject::disconnect(p.second.socket.get());
+        p.second.socket.release()->deleteLater();
     }
     _sockets.clear();
 }
 
 void ClusterConnectionHandler::initialize() {
     for (const Node* node : data::nodes()) {
-        // This handler keeps the sockets to the tray applications open
-        std::unique_ptr<QTcpSocket> socket = std::make_unique<QTcpSocket>();
-
-        connect(
-            socket.get(), &QAbstractSocket::stateChanged,
-            [this, id = node->id](QAbstractSocket::SocketState state) {
-                handleSocketStateChange(id, state);
-            }
-        );
-
-        std::unique_ptr<common::JsonSocket> jsonSocket =
-            std::make_unique<common::JsonSocket>(std::move(socket));
-
-        connect(
-            jsonSocket.get(), &common::JsonSocket::messageReceived,
-            [this, id = node->id](nlohmann::json message) {
-                try {
-                    handleMessage(message, id);
-                }
-                catch (const std::exception& e) {
-                    Log(
-                        "ClusterConnectionHandler::initialize",
-                        std::format(
-                            "Caught exception {} when receiving message {}",
-                            e.what(), message.dump()
-                        )
-                    );
-                }
-            }
-        );
-        common::JsonSocket* s = jsonSocket.get();
-        _sockets[node->id] = std::move(jsonSocket);
-        s->connectToHost(node->ipAddress, node->port);
+        connectToNode(*node);
     }
+
     QTimer* timer = new QTimer(this);
     connect(
         timer, &QTimer::timeout,
         [this]() {
-            using K = Node::ID;
-            using V = std::unique_ptr<common::JsonSocket>;
-            for (const std::pair<const K, V>& p : _sockets) {
+            for (const std::pair<const Node::ID, Connection>& p : _sockets) {
                 // Try to reconnect all sockets that are currently unconnected
-                if (p.second->state() == QAbstractSocket::SocketState::UnconnectedState) {
-                    const Node* node = data::findNode(p.first);
-                    if (!node) {
-                        Log(
-                            "ClusterConnectionHandler",
-                            std::format(
-                                "Could not find node with id {} while reconnecting",
-                                p.first.v
-                            )
-                        );
-                        continue;
-                    }
-                    p.second->connectToHost(node->ipAddress, node->port);
+                const common::JsonSocket* socket = p.second.socket.get();
+                if (socket->state() == QAbstractSocket::SocketState::UnconnectedState) {
+                    p.second.socket->connectToHost(p.second.ipAddress, p.second.port);
                 }
             }
         }
     );
     timer->start(std::chrono::milliseconds(2500));
+}
+
+void ClusterConnectionHandler::updateNodes() {
+    // Close the connections to Nodes that no longer exist or whose address has changed
+    for (auto it = _sockets.begin(); it != _sockets.end();) {
+        const Node* node = data::findNode(it->first);
+        const bool isUnchanged = node && node->ipAddress == it->second.ipAddress &&
+            node->port == it->second.port;
+        if (isUnchanged) {
+            ++it;
+            continue;
+        }
+
+        Log(
+            "ClusterConnectionHandler",
+            std::format(
+                "Closing connection to {}:{}", it->second.ipAddress, it->second.port
+            )
+        );
+
+        // The socket is removed from the list before the connection is closed, which
+        // causes all of its remaining signals to be ignored. Otherwise the state changes
+        // of the closing connection would be attributed to the Node with the same id
+        std::unique_ptr<common::JsonSocket> socket = std::move(it->second.socket);
+        it = _sockets.erase(it);
+        socket->disconnectFromHost();
+        socket.release()->deleteLater();
+    }
+
+    // Open the connections to all Nodes that are new or whose address has changed
+    for (const Node* node : data::nodes()) {
+        if (!_sockets.contains(node->id)) {
+            connectToNode(*node);
+        }
+    }
+}
+
+void ClusterConnectionHandler::connectToNode(const Node& node) {
+    // This handler keeps the sockets to the tray applications open
+    std::unique_ptr<QTcpSocket> socket = std::make_unique<QTcpSocket>();
+    QTcpSocket* tcpSocket = socket.get();
+
+    std::unique_ptr<common::JsonSocket> jsonSocket =
+        std::make_unique<common::JsonSocket>(std::move(socket));
+    common::JsonSocket* s = jsonSocket.get();
+
+    connect(
+        tcpSocket, &QAbstractSocket::stateChanged,
+        this,
+        [this, id = node.id, s](QAbstractSocket::SocketState state) {
+            if (isCurrentSocket(id, s)) {
+                handleSocketStateChange(id, state);
+            }
+        }
+    );
+
+    connect(
+        s, &common::JsonSocket::messageReceived,
+        this,
+        [this, id = node.id, s](nlohmann::json message) {
+            if (!isCurrentSocket(id, s)) {
+                return;
+            }
+
+            try {
+                handleMessage(message, id);
+            }
+            catch (const std::exception& e) {
+                Log(
+                    "ClusterConnectionHandler",
+                    std::format(
+                        "Caught exception {} when receiving message {}",
+                        e.what(), message.dump()
+                    )
+                );
+            }
+        }
+    );
+
+    _sockets[node.id] = Connection{
+        .socket = std::move(jsonSocket),
+        .ipAddress = node.ipAddress,
+        .port = node.port
+    };
+    s->connectToHost(node.ipAddress, node.port);
+}
+
+bool ClusterConnectionHandler::isCurrentSocket(Node::ID nodeId,
+                                               const common::JsonSocket* socket) const
+{
+    const auto it = _sockets.find(nodeId);
+    return it != _sockets.end() && it->second.socket.get() == socket;
 }
 
 void ClusterConnectionHandler::handleSocketStateChange(Node::ID nodeId,
@@ -270,7 +319,7 @@ void ClusterConnectionHandler::sendMessage(const Node& node, nlohmann::json msg)
         return;
     }
 
-    it->second->write(msg);
+    it->second.socket->write(msg);
 }
 
 } // namespace ctroll

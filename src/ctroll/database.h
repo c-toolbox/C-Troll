@@ -84,7 +84,33 @@ void setProcessStatus(Process::ID id, common::ProcessStatusMessage::Status statu
 [[nodiscard]] Color colorForTag(std::string_view tag);
 void setTagColors(std::vector<Color> colors);
 
+/**
+ * Loads the Programs, Clusters, and Nodes from the provided directories and replaces the
+ * currently loaded data with them. Files that cannot be loaded are skipped and their
+ * errors are logged.
+ *
+ * Programs, configurations, Clusters, and Nodes keep their identifier for as long as
+ * their name does not change, even if the data is loaded multiple times. The Processes
+ * that were started previously refer to these identifiers and thus remain valid.
+ *
+ * \return `true` if all files were loaded successfully, `false` otherwise
+ *
+ * \throw std::runtime_error If the files refer to Clusters or Nodes that do not exist.
+ *        In that case, the currently loaded data is left unchanged
+ */
 [[nodiscard]] bool loadData(std::string_view programPath, std::string_view clusterPath,
+    std::string_view nodePath);
+
+/**
+ * Loads the data in the same way as #loadData, but only replaces the currently loaded
+ * data if every file could be loaded successfully. This is used to pick up changes to
+ * the files while C-Troll is running, where a file might only be partially written.
+ *
+ * \throw std::runtime_error If any file could not be loaded or if the files refer to
+ *        Clusters or Nodes that do not exist. In that case, the currently loaded data is
+ *        left unchanged
+ */
+void reloadData(std::string_view programPath, std::string_view clusterPath,
     std::string_view nodePath);
 
 [[nodiscard]] std::size_t dataHash();

@@ -45,9 +45,13 @@
 #include <QFileSystemWatcher>
 #include <QSystemTrayIcon>
 #include <QTextEdit>
+#include <QTimer>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
+
+class QTabWidget;
 
 namespace ctroll {
 
@@ -104,6 +108,21 @@ private:
 
     void log(const common::LogEntry& entry);
 
+    /// Loads the data files again and updates the user interface to show the new data.
+    /// The processes that were started before remain and are shown in the new widgets
+    void reloadData();
+
+    /// Creates the widgets that show the loaded data and adds them to the tab widget
+    void createDataWidgets(const std::vector<std::string>& selectedTags);
+
+    /// Removes the widgets that show the loaded data. This has to happen before the
+    /// data is replaced as the widgets refer to the loaded objects directly
+    void destroyDataWidgets();
+
+    /// Watches the provided directory and all data files in it and its subdirectories
+    void watchDataFiles(const QString& path);
+
+    QTabWidget* _tabWidget = nullptr;
     programs::ProgramsWidget* _programWidget = nullptr;
     programs::FavoritesWidget* _favoritesWidget = nullptr;
     ClustersWidget* _clustersWidget = nullptr;
@@ -116,6 +135,14 @@ private:
 
     QSystemTrayIcon _trayIcon;
     QFileSystemWatcher _watcher;
+    /// Delays the reload until the data files have not changed for a short time, as
+    /// editors often write a file in multiple steps
+    QTimer _reloadTimer;
+
+    std::string _applicationPath;
+    std::string _clusterPath;
+    std::string _nodePath;
+    bool _showShutdownButtons = false;
 
     QAction* _showAction = nullptr;
     QAction* _hideAction = nullptr;

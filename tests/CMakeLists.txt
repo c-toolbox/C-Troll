@@ -141,6 +141,7 @@ add_executable(UnitTest
   test_logging.cpp
 
   # C-Troll
+  test_database.cpp
   test_restconnectionhandler.cpp
 
   # Tray

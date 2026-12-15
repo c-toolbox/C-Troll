@@ -129,9 +129,9 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     layout->setContentsMargins(0, 0, 0, 0);
     setCentralWidget(center);
 
-    QTabWidget* tabWidget = new QTabWidget;
-    tabWidget->setTabPosition(QTabWidget::West);
-    layout->addWidget(tabWidget);
+    _tabWidget = new QTabWidget;
+    _tabWidget->setTabPosition(QTabWidget::West);
+    layout->addWidget(_tabWidget);
 
     common::Log::ref()->setLoggingFunction(
         [this](const common::LogEntry& entry) { log(entry); }
@@ -170,11 +170,12 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
         exit(EXIT_FAILURE);
     }
 
-    bool success = data::loadData(
-        config.applicationPath,
-        config.clusterPath,
-        config.nodePath
-    );
+    _applicationPath = config.applicationPath;
+    _clusterPath = config.clusterPath;
+    _nodePath = config.nodePath;
+    _showShutdownButtons = config.showShutdownButtons;
+
+    bool success = data::loadData(_applicationPath, _clusterPath, _nodePath);
     if (!success) {
         QMessageBox::critical(
             nullptr,
@@ -196,116 +197,6 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
         );
         timer->start(std::chrono::duration_cast<std::chrono::milliseconds>(freq));
     }
-
-    //
-    // Create the widgets
-    // Favorites
-    if (programs::hasFavorites()) {
-        _favoritesWidget = new programs::FavoritesWidget;
-        connect(
-            _favoritesWidget, &programs::FavoritesWidget::startProgram,
-            this, &MainWindow::startProgram
-        );
-        connect(
-            _favoritesWidget, &programs::FavoritesWidget::stopProgram,
-            this, &MainWindow::stopProgram
-        );
-        connect(
-            _favoritesWidget, &programs::FavoritesWidget::restartProcess,
-            this, &MainWindow::startProcess
-        );
-        connect(
-            _favoritesWidget, &programs::FavoritesWidget::stopProcess,
-            this, &MainWindow::stopProcess
-        );
-        connect(
-            &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
-            _favoritesWidget, &programs::FavoritesWidget::connectedStatusChanged
-        );
-    }
-
-
-    // Programs
-    _programWidget = new programs::ProgramsWidget;
-
-    bool anyMissingTags = std::ranges::any_of(
-        defaultTags,
-        [](const std::string& tag) { return !data::tags().contains(tag); }
-    );
-    if (anyMissingTags) {
-        Log(
-            "Status",
-            "Started C-Troll with default tags, one of which did not exist. Removing the "
-            "ones that did not exist"
-        );
-
-        std::erase_if(
-            defaultTags,
-            [](const std::string& tag) { return !data::tags().contains(tag); }
-        );
-    }
-
-    if (!defaultTags.empty()) {
-        _programWidget->selectTags(defaultTags);
-    }
-    connect(
-        _programWidget, &programs::ProgramsWidget::startProgram,
-        this, &MainWindow::startProgram
-    );
-    connect(
-        _programWidget, &programs::ProgramsWidget::stopProgram,
-        this, &MainWindow::stopProgram
-    );
-    connect(
-        _programWidget, &programs::ProgramsWidget::restartProcess,
-        this, &MainWindow::startProcess
-    );
-    connect(
-        _programWidget, &programs::ProgramsWidget::stopProcess,
-        this, &MainWindow::stopProcess
-    );
-    connect(
-        _programWidget, &programs::ProgramsWidget::startCustomProgram,
-        this, &MainWindow::startCustomProgram
-    );
-    connect(
-        &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
-        _programWidget, &programs::ProgramsWidget::connectedStatusChanged
-    );
-
-
-    // Clusters
-    _clustersWidget = new ClustersWidget(config.showShutdownButtons);
-    connect(
-        &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
-        _clustersWidget, &ClustersWidget::connectedStatusChanged
-    );
-    connect(
-        _clustersWidget, QOverload<Node::ID>::of(&ClustersWidget::killProcesses),
-        this, QOverload<Node::ID>::of(&MainWindow::killAllProcesses)
-    );
-    connect(
-        _clustersWidget, QOverload<Cluster::ID>::of(&ClustersWidget::killProcesses),
-        this, QOverload<Cluster::ID>::of(&MainWindow::killAllProcesses)
-    );
-    connect(_clustersWidget, &ClustersWidget::killTray, this, &MainWindow::killTray);
-    connect(_clustersWidget, &ClustersWidget::killTrays, this, &MainWindow::killTrays);
-    connect(
-        _clustersWidget, &ClustersWidget::restartNode,
-        this, &MainWindow::restartNode
-    );
-    connect(
-        _clustersWidget, &ClustersWidget::restartNodes,
-        this, &MainWindow::restartNodes
-    );
-    connect(
-        _clustersWidget, &ClustersWidget::shutdownNode,
-        this, &MainWindow::shutdownNode
-    );
-    connect(
-        _clustersWidget, &ClustersWidget::shutdownNodes,
-        this, &MainWindow::shutdownNodes
-    );
 
     // Processes
     _processesWidget = new ProcessesWidget(config.removalTimeout);
@@ -338,20 +229,30 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
         [this]() { killAllProcesses(Cluster::ID(-1)); }
     );
 
-    // Set up the tab widget
-    if (_favoritesWidget) {
-        tabWidget->addTab(_favoritesWidget, "Favorites");
+    // Set up the tab widget. The tabs that show the loaded data are placed in front of
+    // these tabs and are recreated whenever the data files change
+    _tabWidget->addTab(_processesWidget, "Processes");
+    _tabWidget->addTab(&_logWidget, "Log");
+    _tabWidget->addTab(new SettingsWidget(config, "config.json"), "Settings");
+
+    const bool anyMissingTags = std::ranges::any_of(
+        defaultTags,
+        [](const std::string& tag) { return !data::tags().contains(tag); }
+    );
+    if (anyMissingTags) {
+        Log(
+            "Status",
+            "Started C-Troll with default tags, one of which did not exist. Removing the "
+            "ones that did not exist"
+        );
     }
-    tabWidget->addTab(_programWidget, "Programs");
-    tabWidget->addTab(_clustersWidget, "Clusters");
-    tabWidget->addTab(_processesWidget, "Processes");
-    tabWidget->addTab(&_logWidget, "Log");
-    tabWidget->addTab(new SettingsWidget(config, "config.json"), "Settings");
+    createDataWidgets(defaultTags);
+    _tabWidget->setCurrentIndex(0);
 
     // Open with a size that fits every tab, keeping the room for the Favorites tab even
     // if it is currently not part of the tab widget
     ensurePolished();
-    const QTabBar* tabBar = tabWidget->tabBar();
+    const QTabBar* tabBar = _tabWidget->tabBar();
     const int nTabs = tabBar->count();
     const int nMaxTabs = _favoritesWidget ? nTabs : nTabs + 1;
     const int tabBarHeight = (tabBar->sizeHint().height() * nMaxTabs) / nTabs;
@@ -430,37 +331,21 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     // Don't want to wait 5 seconds for the first message, so we check once after 250ms
     QTimer::singleShot(std::chrono::milliseconds(250), maybeShowMessages);
 
-    // Notify the user if configuration files have changed
-    _watcher.addPaths({
-        QString::fromStdString(config.applicationPath),
-        QString::fromStdString(config.clusterPath),
-        QString::fromStdString(config.nodePath)
-    });
+    // Reload the data whenever the data files change on disk
+    _reloadTimer.setSingleShot(true);
+    _reloadTimer.setInterval(std::chrono::milliseconds(500));
+    connect(&_reloadTimer, &QTimer::timeout, this, &MainWindow::reloadData);
 
-    auto watchAllFilesInFolder = [this](std::string path) {
-        QDirIterator it(
-            QString::fromStdString(path),
-            QStringList() << "*.json" << "*.lua",
-            QDir::Files,
-            QDirIterator::Subdirectories
-        );
-        while (it.hasNext()) {
-            _watcher.addPath(it.next());
-        }
-    };
-    watchAllFilesInFolder(config.applicationPath);
-    watchAllFilesInFolder(config.clusterPath);
-    watchAllFilesInFolder(config.nodePath);
+    watchDataFiles(QString::fromStdString(_applicationPath));
+    watchDataFiles(QString::fromStdString(_clusterPath));
+    watchDataFiles(QString::fromStdString(_nodePath));
 
     connect(
         &_watcher, &QFileSystemWatcher::directoryChanged,
-        [this, watchAllFilesInFolder](const QString& path) {
-            constexpr const char* Text = "The data files on disk have changed. This "
-                "change is not reflected until C-Troll is restarted.";
-            _trayIcon.showMessage("New Data", Text);
-            Log("Info", Text);
-
-            watchAllFilesInFolder(path.toStdString());
+        [this](const QString& path) {
+            // Files or folders might have been added to the directory
+            watchDataFiles(path);
+            _reloadTimer.start();
         }
     );
     connect(
@@ -471,13 +356,227 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
                 // case we have to continue watching it
                 _watcher.addPath(path);
             }
-
-            constexpr const char* Text = "The data files on disk have changed. This "
-                "change is not reflected until C-Troll is restarted.";
-            Log("Info", Text);
-            _trayIcon.showMessage("New Data", Text);
+            _reloadTimer.start();
         }
     );
+}
+
+void MainWindow::watchDataFiles(const QString& path) {
+    QStringList paths = { path };
+    QDirIterator it(
+        path,
+        { "*.json", "*.lua" },
+        // The name filters only apply to the files, so all subdirectories are listed
+        QDir::Files | QDir::AllDirs | QDir::NoDotAndDotDot,
+        QDirIterator::Subdirectories
+    );
+    while (it.hasNext()) {
+        paths.append(it.next());
+    }
+
+    const QStringList files = _watcher.files();
+    const QStringList directories = _watcher.directories();
+    paths.removeIf(
+        [&files, &directories](const QString& p) {
+            return files.contains(p) || directories.contains(p);
+        }
+    );
+    if (!paths.isEmpty()) {
+        _watcher.addPaths(paths);
+    }
+}
+
+void MainWindow::reloadData() {
+    // Recreating the widgets while a dialog or a menu is open would delete the widget
+    // that opened it, so the reload has to wait until it is closed
+    if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) {
+        _reloadTimer.start();
+        return;
+    }
+
+    Log("Status", "The data files on disk have changed. Reloading the data");
+
+    // Remember the state of the widgets that are recreated so that it can be restored
+    const int currentTab = _tabWidget->currentIndex();
+    const bool hadFavorites = _favoritesWidget != nullptr;
+    const std::vector<std::string> selectedTags = _programWidget->selectedTags();
+    const QString searchText = _programWidget->searchText();
+
+    try {
+        data::reloadData(_applicationPath, _clusterPath, _nodePath);
+    }
+    catch (const std::runtime_error& e) {
+        // The data is unchanged, so the existing widgets remain valid
+        const std::string text = std::format(
+            "The data files on disk have changed, but could not be loaded: {}. The "
+            "previous data is still used until the files are fixed", e.what()
+        );
+        Log("Error", text);
+        _trayIcon.showMessage(
+            "Error loading data",
+            QString::fromStdString(text),
+            QSystemTrayIcon::Warning
+        );
+        return;
+    }
+
+    setUpdatesEnabled(false);
+    destroyDataWidgets();
+    createDataWidgets(selectedTags);
+    _programWidget->setSearchText(searchText);
+
+    // Keep showing the same tab, accounting for the Favorites tab that might have been
+    // added or removed in front of it
+    const int offset = (_favoritesWidget ? 1 : 0) - (hadFavorites ? 1 : 0);
+    _tabWidget->setCurrentIndex(std::max(currentTab + offset, 0));
+    setUpdatesEnabled(true);
+
+    _clusterConnectionHandler.updateNodes();
+
+    // The new widgets have to learn about the processes that were started before the
+    // reload and about the connection status of the nodes
+    for (const Process* process : data::processes()) {
+        _programWidget->processUpdated(process->id);
+        if (_favoritesWidget) {
+            _favoritesWidget->processUpdated(process->id);
+        }
+    }
+    for (const Cluster* cluster : data::clusters()) {
+        for (const Node* node : data::findNodesForCluster(*cluster)) {
+            _programWidget->connectedStatusChanged(cluster->id, node->id);
+            if (_favoritesWidget) {
+                _favoritesWidget->connectedStatusChanged(cluster->id, node->id);
+            }
+        }
+    }
+
+    constexpr const char* Text = "The data files on disk have changed and were reloaded";
+    Log("Info", Text);
+    _trayIcon.showMessage("New Data", Text);
+}
+
+void MainWindow::createDataWidgets(const std::vector<std::string>& selectedTags) {
+    assert(!_favoritesWidget && !_programWidget && !_clustersWidget);
+
+    // Favorites
+    if (programs::hasFavorites()) {
+        _favoritesWidget = new programs::FavoritesWidget;
+        connect(
+            _favoritesWidget, &programs::FavoritesWidget::startProgram,
+            this, &MainWindow::startProgram
+        );
+        connect(
+            _favoritesWidget, &programs::FavoritesWidget::stopProgram,
+            this, &MainWindow::stopProgram
+        );
+        connect(
+            _favoritesWidget, &programs::FavoritesWidget::restartProcess,
+            this, &MainWindow::startProcess
+        );
+        connect(
+            _favoritesWidget, &programs::FavoritesWidget::stopProcess,
+            this, &MainWindow::stopProcess
+        );
+        connect(
+            &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
+            _favoritesWidget, &programs::FavoritesWidget::connectedStatusChanged
+        );
+    }
+
+
+    // Programs
+    _programWidget = new programs::ProgramsWidget;
+
+    // Tags that no longer exist can't be selected
+    std::vector<std::string> tags = selectedTags;
+    std::erase_if(
+        tags,
+        [](const std::string& tag) { return !data::tags().contains(tag); }
+    );
+    if (!tags.empty()) {
+        _programWidget->selectTags(tags);
+    }
+    connect(
+        _programWidget, &programs::ProgramsWidget::startProgram,
+        this, &MainWindow::startProgram
+    );
+    connect(
+        _programWidget, &programs::ProgramsWidget::stopProgram,
+        this, &MainWindow::stopProgram
+    );
+    connect(
+        _programWidget, &programs::ProgramsWidget::restartProcess,
+        this, &MainWindow::startProcess
+    );
+    connect(
+        _programWidget, &programs::ProgramsWidget::stopProcess,
+        this, &MainWindow::stopProcess
+    );
+    connect(
+        _programWidget, &programs::ProgramsWidget::startCustomProgram,
+        this, &MainWindow::startCustomProgram
+    );
+    connect(
+        &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
+        _programWidget, &programs::ProgramsWidget::connectedStatusChanged
+    );
+
+
+    // Clusters
+    _clustersWidget = new ClustersWidget(_showShutdownButtons);
+    connect(
+        &_clusterConnectionHandler, &ClusterConnectionHandler::connectedStatusChanged,
+        _clustersWidget, &ClustersWidget::connectedStatusChanged
+    );
+    connect(
+        _clustersWidget, QOverload<Node::ID>::of(&ClustersWidget::killProcesses),
+        this, QOverload<Node::ID>::of(&MainWindow::killAllProcesses)
+    );
+    connect(
+        _clustersWidget, QOverload<Cluster::ID>::of(&ClustersWidget::killProcesses),
+        this, QOverload<Cluster::ID>::of(&MainWindow::killAllProcesses)
+    );
+    connect(_clustersWidget, &ClustersWidget::killTray, this, &MainWindow::killTray);
+    connect(_clustersWidget, &ClustersWidget::killTrays, this, &MainWindow::killTrays);
+    connect(
+        _clustersWidget, &ClustersWidget::restartNode,
+        this, &MainWindow::restartNode
+    );
+    connect(
+        _clustersWidget, &ClustersWidget::restartNodes,
+        this, &MainWindow::restartNodes
+    );
+    connect(
+        _clustersWidget, &ClustersWidget::shutdownNode,
+        this, &MainWindow::shutdownNode
+    );
+    connect(
+        _clustersWidget, &ClustersWidget::shutdownNodes,
+        this, &MainWindow::shutdownNodes
+    );
+
+
+    // These tabs are always in front of the remaining tabs
+    int index = 0;
+    if (_favoritesWidget) {
+        _tabWidget->insertTab(index, _favoritesWidget, "Favorites");
+        index++;
+    }
+    _tabWidget->insertTab(index, _programWidget, "Programs");
+    index++;
+    _tabWidget->insertTab(index, _clustersWidget, "Clusters");
+}
+
+void MainWindow::destroyDataWidgets() {
+    // The widgets are deleted immediately rather than with `deleteLater` as they refer to
+    // the loaded data, which is replaced right afterwards. Deleting them also removes
+    // their tabs and their signal connections
+    delete _favoritesWidget;
+    _favoritesWidget = nullptr;
+    delete _programWidget;
+    _programWidget = nullptr;
+    delete _clustersWidget;
+    _clustersWidget = nullptr;
 }
 
 void MainWindow::log(const common::LogEntry& entry) {

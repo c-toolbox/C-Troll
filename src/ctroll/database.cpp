@@ -38,6 +38,8 @@
 #include <logging.h>
 #include <QObject>
 #include <algorithm>
+#include <format>
+#include <map>
 #include <random>
 
 namespace {
@@ -285,102 +287,137 @@ void setTagColors(std::vector<Color> colors) {
     gTagColors = std::move(colors);
 }
 
+} // namespace ctroll::data
+
 
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-bool loadData(std::string_view programPath, std::string_view clusterPath,
-              std::string_view nodePath)
-{
-    bool loadingSucceeded = true;
+namespace {
+    // The data that is loaded from disk before it replaces the currently loaded data
+    struct Data {
+        std::vector<Node> nodes;
+        std::vector<Cluster> clusters;
+        std::vector<Program> programs;
+    };
 
-    //
-    //  Nodes
-    //
-    gNodes.clear();
+    // The identifiers are handed out by name and a name keeps its identifier for as long
+    // as the application is running. The Trays refer to Programs, configurations,
+    // Clusters, and Nodes only by these identifiers, so the processes that are running
+    // remain associated with the correct objects when the data files are reloaded. A name
+    // that disappears and comes back later, for example when a file is renamed, also gets
+    // its previous identifier back
+    using IdMap = std::map<std::string, int, std::less<>>;
+    IdMap gNodeIds;
+    IdMap gClusterIds;
+    IdMap gProgramIds;
+    // The configuration names are only unique within the same Program
+    std::map<std::string, IdMap, std::less<>> gConfigurationIds;
 
-    std::vector<Node> nodes;
-    try {
-        std::pair<std::vector<Node>, bool> res = loadNodesFromDirectory(nodePath);
-        nodes = res.first;
-        loadingSucceeded &= res.second;
-    }
-    catch (const std::runtime_error&) {
-        loadingSucceeded = false;
-    }
-
-    for (Node& node : nodes) {
-        std::unique_ptr<Node> n = std::make_unique<Node>(std::move(node));
-        gNodes.push_back(std::move(n));
-    }
-
-
-    //
-    //  Clusters
-    //
-    gClusters.clear();
-
-    std::vector<Cluster> clusters;
-    try {
-        std::pair<std::vector<Cluster>, bool> res = loadClustersFromDirectory(
-            clusterPath
-        );
-        clusters = res.first;
-        loadingSucceeded &= res.second;
-    }
-    catch (const std::runtime_error&) {
-        loadingSucceeded = false;
+    int idForName(IdMap& ids, const std::string& name) {
+        // The identifiers are consecutive, so the next one is the current number of names
+        const int nextId = static_cast<int>(ids.size());
+        return ids.try_emplace(name, nextId).first->second;
     }
 
-    // Check for duplicates
-    std::ranges::sort(clusters, {}, &Cluster::name);
-    const auto it = std::ranges::adjacent_find(clusters, {}, &Cluster::name);
-    if (it != clusters.end()) {
-        throw std::runtime_error(std::format(
-            "Duplicate cluster name '{}' found", it->name
-        ));
-    }
+    // Loads all data files and checks that the files refer to each other correctly. The
+    // second value is `false` if any of the files could not be loaded
+    std::pair<Data, bool> loadFromDisk(std::string_view programPath,
+                                       std::string_view clusterPath,
+                                       std::string_view nodePath)
+    {
+        Data data;
+        bool loadingSucceeded = true;
 
-    for (Cluster& cluster : clusters) {
-        for (const std::string& node : cluster.nodes) {
-            const Node* n = findNode(node);
-            if (!n) {
+        //
+        //  Nodes
+        //
+        try {
+            std::pair<std::vector<Node>, bool> res = loadNodesFromDirectory(nodePath);
+            data.nodes = std::move(res.first);
+            loadingSucceeded &= res.second;
+        }
+        catch (const std::runtime_error& e) {
+            ::Log("Error", std::format("Error loading nodes: {}", e.what()));
+            loadingSucceeded = false;
+        }
+
+        auto hasNode = [&data](const std::string& name) {
+            return std::ranges::find(data.nodes, name, &Node::name) != data.nodes.end();
+        };
+
+
+        //
+        //  Clusters
+        //
+        try {
+            std::pair<std::vector<Cluster>, bool> res = loadClustersFromDirectory(
+                clusterPath
+            );
+            data.clusters = std::move(res.first);
+            loadingSucceeded &= res.second;
+        }
+        catch (const std::runtime_error& e) {
+            ::Log("Error", std::format("Error loading clusters: {}", e.what()));
+            loadingSucceeded = false;
+        }
+
+        // Check for duplicates. The clusters themselves stay in the order in which they
+        // were loaded, which determines their identifiers
+        {
+            std::vector<std::string> names;
+            std::ranges::transform(
+                data.clusters, std::back_inserter(names), &Cluster::name
+            );
+            std::ranges::sort(names);
+            const auto it = std::ranges::adjacent_find(names);
+            if (it != names.end()) {
                 throw std::runtime_error(std::format(
-                    "Could not find node with name {}", node
+                    "Duplicate cluster name '{}' found", *it
                 ));
             }
         }
 
-        std::unique_ptr<Cluster> c = std::make_unique<Cluster>(std::move(cluster));
-        gClusters.push_back(std::move(c));
-    }
+        for (const Cluster& cluster : data.clusters) {
+            for (const std::string& node : cluster.nodes) {
+                if (!hasNode(node)) {
+                    throw std::runtime_error(std::format(
+                        "Could not find node with name {}", node
+                    ));
+                }
+            }
+        }
+
+        auto hasCluster = [&data](const std::string& name) {
+            const auto it = std::ranges::find(data.clusters, name, &Cluster::name);
+            return it != data.clusters.end();
+        };
 
 
-    //
-    //  Programs
-    //
-    gPrograms.clear();
+        //
+        //  Programs
+        //
+        std::vector<Program> programs;
+        try {
+            std::pair<std::vector<Program>, bool> r = loadProgramsFromDirectory(
+                programPath
+            );
+            programs = std::move(r.first);
+            loadingSucceeded &= r.second;
+        }
+        catch (const std::runtime_error& e) {
+            ::Log("Error", std::format("Error loading programs: {}", e.what()));
+            loadingSucceeded = false;
+        }
 
-    std::vector<Program> programs;
-    try {
-        std::pair<std::vector<Program>, bool> r = loadProgramsFromDirectory(programPath);
-        programs = r.first;
-        loadingSucceeded &= r.second;
-    }
-    catch (const std::runtime_error&) {
-        loadingSucceeded = false;
-    }
-
-    // Programs are looked up by their name, so the names have to be unique. Lua scripts
-    // can create many programs at once, so it's easy to accidentally reuse a name there
-    {
+        // Programs are looked up by their name, so the names have to be unique. Lua
+        // scripts can create many programs at once, so it's easy to accidentally reuse a
+        // name there
         std::set<std::string> names;
-        std::vector<Program> uniquePrograms;
-        uniquePrograms.reserve(programs.size());
         for (Program& program : programs) {
             const bool isNew = names.insert(program.name).second;
             if (isNew) {
-                uniquePrograms.push_back(std::move(program));
+                data.programs.push_back(std::move(program));
             }
             else {
                 ::Log(
@@ -393,129 +430,212 @@ bool loadData(std::string_view programPath, std::string_view clusterPath,
                 loadingSucceeded = false;
             }
         }
-        programs = std::move(uniquePrograms);
+
+        for (const Program& program : data.programs) {
+            for (const Program::Cluster& cluster : program.clusters) {
+                if (!hasCluster(cluster.name)) {
+                    throw std::runtime_error(std::format(
+                        "Could not find cluster '{}'", cluster.name
+                    ));
+                }
+            }
+            for (const Program::NodeParameters& node : program.nodes) {
+                if (!hasNode(node.name)) {
+                    throw std::runtime_error(std::format(
+                        "Could not find node '{}'", node.name
+                    ));
+                }
+            }
+            for (const Program::Favorite& favorite : program.favorites) {
+                const bool hasClusterInProgram = std::ranges::any_of(
+                    program.clusters,
+                    [&favorite](const Program::Cluster& c) {
+                        return c.name == favorite.cluster;
+                    }
+                );
+                if (!hasClusterInProgram) {
+                    throw std::runtime_error(std::format(
+                        "Favorite of program '{}' refers to cluster '{}' which is not "
+                        "one of the clusters of that program",
+                        program.name, favorite.cluster
+                    ));
+                }
+
+                const bool hasConfiguration = std::ranges::any_of(
+                    program.configurations,
+                    [&favorite](const Program::Configuration& c) {
+                        return c.name == favorite.configuration;
+                    }
+                );
+                if (!hasConfiguration) {
+                    throw std::runtime_error(std::format(
+                        "Favorite of program '{}' refers to configuration '{}' which is "
+                        "not one of the configurations of that program",
+                        program.name, favorite.configuration
+                    ));
+                }
+            }
+        }
+
+        return { std::move(data), loadingSucceeded };
     }
 
-    for (Program& program : programs) {
-        for (const Program::Cluster& cluster : program.clusters) {
-            const Cluster* c = data::findCluster(cluster.name);
-            if (!c) {
-                throw std::runtime_error(std::format(
-                    "Could not find cluster '{}'", cluster.name
-                ));
-            }
-        }
-        for (const Program::NodeParameters& node : program.nodes) {
-            const Node* n = data::findNode(node.name);
-            if (!n) {
-                throw std::runtime_error(std::format(
-                    "Could not find node '{}'", node.name
-                ));
-            }
-        }
-        for (const Program::Favorite& favorite : program.favorites) {
-            const bool hasCluster = std::ranges::any_of(
-                program.clusters,
-                [&favorite](const Program::Cluster& c) {
-                    return c.name == favorite.cluster;
-                }
-            );
-            if (!hasCluster) {
-                throw std::runtime_error(std::format(
-                    "Favorite of program '{}' refers to cluster '{}' which is not one of "
-                    "the clusters of that program", program.name, favorite.cluster
-                ));
-            }
+    std::size_t calculateDataHash() {
+        std::size_t hash = 0;
 
-            const bool hasConfiguration = std::ranges::any_of(
-                program.configurations,
-                [&favorite](const Program::Configuration& c) {
-                    return c.name == favorite.configuration;
-                }
-            );
-            if (!hasConfiguration) {
-                throw std::runtime_error(std::format(
-                    "Favorite of program '{}' refers to configuration '{}' which is not "
-                    "one of the configurations of that program",
-                    program.name, favorite.configuration
-                ));
+        auto addHash = [&hash](std::size_t rhs) {
+            // Based on boost:hash_combine (Golden Ratio Hashing)
+            // The Art of Computer Programming: Volume 3: Sorting and Searching
+
+            // Unfortunately, sqrt is not constexpr (it will be in CPP26), so:
+            // constexpr double phi = (std::sqrt(5) - 1.0) / 2.0;
+            // constexpr double salt = round(phi * std::numeric_limits<uint_32>::max());
+            // constexpr uint32_t hashConstant = static_cast<uint32_t>(salt);
+            constexpr uint32_t hashConstant = 0x9e3779b9;
+
+            hash ^= rhs + hashConstant + (hash << 6) + (hash >> 2);
+        };
+
+        // Clusters
+        for (const std::unique_ptr<Cluster>& cluster : gClusters) {
+            addHash(std::hash<int>()(cluster->id.v));
+            addHash(std::hash<std::string>()(cluster->name));
+            addHash(std::hash<bool>()(cluster->isEnabled));
+            for (const std::string& nodeName : cluster->nodes) {
+                const Node* node = ctroll::data::findNode(nodeName);
+                addHash(std::hash<int>()(node->id.v));
             }
         }
 
-        std::unique_ptr<Program> p = std::make_unique<Program>(std::move(program));
-
-        for (const std::string& tag : p->tags) {
-            gTags.insert(tag);
-        }
-
-        gPrograms.push_back(std::move(p));
-    }
-
-    // Calculate the hash of all the data that was just loaded
-    std::size_t hash = 0;
-
-    auto addHash = [&hash](std::size_t rhs) {
-        // Based on boost:hash_combine (Golden Ratio Hashing)
-        // The Art of Computer Programming: Volume 3: Sorting and Searching
-
-        // Unfortunately, sqrt is not constexpr (it will be in CPP26), so:
-        // constexpr double phi = (std::sqrt(5) - 1.0) / 2.0;
-        // constexpr double salt = round(phi * std::numeric_limits<uint_32>::max());
-        // constexpr uint32_t hashConstant = static_cast<uint32_t>(salt);
-        constexpr uint32_t hashConstant = 0x9e3779b9;
-
-        hash ^= rhs + hashConstant + (hash << 6) + (hash >> 2);
-    };
-
-    // Clusters
-    for (const std::unique_ptr<Cluster>& cluster : gClusters) {
-        addHash(std::hash<int>()(cluster->id.v));
-        addHash(std::hash<std::string>()(cluster->name));
-        addHash(std::hash<bool>()(cluster->isEnabled));
-        for (const std::string& nodeName : cluster->nodes) {
-            const Node* node = findNode(nodeName);
+        // Nodes. The connection status is not part of the hash as it is not part of the
+        // data files and changes while the application is running
+        for (const std::unique_ptr<Node>& node : gNodes) {
             addHash(std::hash<int>()(node->id.v));
+            addHash(std::hash<std::string>()(node->name));
+            addHash(std::hash<std::string>()(node->ipAddress));
+            addHash(std::hash<int>()(node->port));
         }
+
+        // Programs
+        for (const std::unique_ptr<Program>& program : gPrograms) {
+            addHash(std::hash<int>()(program->id.v));
+            addHash(std::hash<std::string>()(program->name));
+            addHash(std::hash<std::string>()(program->executable));
+            addHash(std::hash<std::string>()(program->commandlineParameters));
+            addHash(std::hash<std::string>()(program->workingDirectory));
+            for (const std::string& tag : program->tags) {
+                addHash(std::hash<std::string>()(tag));
+            }
+            for (const Program::Configuration& conf : program->configurations) {
+                addHash(std::hash<int>()(conf.id.v));
+                addHash(std::hash<std::string>()(conf.name));
+                addHash(std::hash<std::string>()(conf.parameters));
+            }
+            for (const Program::Cluster& cluster : program->clusters) {
+                const Cluster* c = ctroll::data::findCluster(cluster.name);
+                addHash(std::hash<int>()(c->id.v));
+                addHash(std::hash<std::string>()(cluster.parameters));
+            }
+            for (const Program::NodeParameters& node : program->nodes) {
+                addHash(std::hash<std::string>()(node.name));
+                addHash(std::hash<std::string>()(node.parameters));
+            }
+        }
+
+        return hash;
     }
 
-    // Nodes
-    for (const std::unique_ptr<Node>& node : gNodes) {
-        addHash(std::hash<int>()(node->id.v));
-        addHash(std::hash<std::string>()(node->name));
-        addHash(std::hash<std::string>()(node->ipAddress));
-        addHash(std::hash<int>()(node->port));
-        addHash(std::hash<bool>()(node->isConnected));
+    // Replaces the currently loaded data with the provided data. The Processes are kept
+    // as they refer to the data only through identifiers, which remain stable
+    void replaceData(Data data) {
+        //
+        //  Nodes
+        //
+        for (Node& node : data.nodes) {
+            node.id = idForName(gNodeIds, node.name);
+
+            // The connection to the Tray of a Node is kept open if its address did not
+            // change, so the Node keeps its connection status as well
+            const Node* previous = ctroll::data::findNode(node.name);
+            if (previous && previous->ipAddress == node.ipAddress &&
+                previous->port == node.port)
+            {
+                node.isConnecting = previous->isConnecting;
+                node.isConnected = previous->isConnected;
+                node.isRejected = previous->isRejected;
+            }
+        }
+
+        gNodes.clear();
+        for (Node& node : data.nodes) {
+            gNodes.push_back(std::make_unique<Node>(std::move(node)));
+        }
+
+
+        //
+        //  Clusters
+        //
+        for (Cluster& cluster : data.clusters) {
+            cluster.id = idForName(gClusterIds, cluster.name);
+        }
+        std::ranges::sort(data.clusters, {}, &Cluster::name);
+
+        gClusters.clear();
+        for (Cluster& cluster : data.clusters) {
+            gClusters.push_back(std::make_unique<Cluster>(std::move(cluster)));
+        }
+
+
+        //
+        //  Programs
+        //
+        gPrograms.clear();
+        gTags.clear();
+        for (Program& program : data.programs) {
+            program.id = idForName(gProgramIds, program.name);
+
+            IdMap& configurationIds = gConfigurationIds[program.name];
+            // A Program might contain the same configuration name multiple times, which
+            // still have to get different identifiers
+            std::map<std::string, int> occurrences;
+            for (Program::Configuration& conf : program.configurations) {
+                const int n = occurrences[conf.name]++;
+                const std::string key =
+                    n == 0 ? conf.name : std::format("{}\n{}", conf.name, n);
+                conf.id = idForName(configurationIds, key);
+            }
+
+            for (const std::string& tag : program.tags) {
+                gTags.insert(tag);
+            }
+
+            gPrograms.push_back(std::make_unique<Program>(std::move(program)));
+        }
+
+        gDataHash = calculateDataHash();
     }
+} // namespace
 
-    // Programs
-    for (const std::unique_ptr<Program>& program : gPrograms) {
-        addHash(std::hash<int>()(program->id.v));
-        addHash(std::hash<std::string>()(program->name));
-        addHash(std::hash<std::string>()(program->executable));
-        addHash(std::hash<std::string>()(program->commandlineParameters));
-        addHash(std::hash<std::string>()(program->workingDirectory));
-        for (const std::string& tag : program->tags) {
-            addHash(std::hash<std::string>()(tag));
-        }
-        for (const Program::Configuration& conf : program->configurations) {
-            addHash(std::hash<int>()(conf.id.v));
-            addHash(std::hash<std::string>()(conf.name));
-            addHash(std::hash<std::string>()(conf.parameters));
-        }
-        for (const Program::Cluster& cluster : program->clusters) {
-            const Cluster* c = findCluster(cluster.name);
-            addHash(std::hash<int>()(c->id.v));
-            addHash(std::hash<std::string>()(cluster.parameters));
-        }
-        for (const Program::NodeParameters& node : program->nodes) {
-            addHash(std::hash<std::string>()(node.name));
-            addHash(std::hash<std::string>()(node.parameters));
-        }
-    }
+namespace ctroll::data {
 
-    gDataHash = hash;
-
+bool loadData(std::string_view programPath, std::string_view clusterPath,
+              std::string_view nodePath)
+{
+    auto [data, loadingSucceeded] = loadFromDisk(programPath, clusterPath, nodePath);
+    replaceData(std::move(data));
     return loadingSucceeded;
+}
+
+void reloadData(std::string_view programPath, std::string_view clusterPath,
+                std::string_view nodePath)
+{
+    auto [data, loadingSucceeded] = loadFromDisk(programPath, clusterPath, nodePath);
+    if (!loadingSucceeded) {
+        throw std::runtime_error(
+            "Not all data files could be loaded, inspect the Log for detailed information"
+        );
+    }
+    replaceData(std::move(data));
 }
 
 std::size_t dataHash() {

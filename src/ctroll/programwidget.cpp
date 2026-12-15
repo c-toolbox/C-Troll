@@ -111,10 +111,15 @@ void ProgramButton::processUpdated(Process::ID processId) {
         Debug(id(), "New process");
         // This is a brand new process, so it better be in a Starting status
 
+        const Node* node = data::findNode(process->nodeId);
+        if (!node) {
+            // The node was removed from the data files after the process was started
+            Debug(id(), std::format("Unknown node {}", process->nodeId.v));
+            return;
+        }
+
         ProcessInfo info;
         info.processId = processId;
-        const Node* node = data::findNode(process->nodeId);
-        assert(node);
         info.menuAction = new QAction(QString::fromStdString(node->name));
         // We store the name of the node as the user data in order to sort them later
         info.menuAction->setData(QString::fromStdString(node->name));
@@ -637,12 +642,12 @@ QWidget* ProgramsWidget::createControls() {
     QBoxLayout* layout = new QVBoxLayout(controls);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    QLineEdit* search = new QLineEdit;
-    search->setPlaceholderText("Search...");
-    layout->addWidget(search);
+    _search = new QLineEdit;
+    _search->setPlaceholderText("Search...");
+    layout->addWidget(_search);
 
     connect(
-        search, &QLineEdit::textChanged,
+        _search, &QLineEdit::textChanged,
         [this](const QString& str) { emit searchUpdated(str.toLocal8Bit().constData()); }
     );
 
@@ -750,6 +755,18 @@ void ProgramsWidget::selectTags(std::vector<std::string> tags) {
         _selectedTags->addTag(tag);
     }
     tagsPicked(tags);
+}
+
+std::vector<std::string> ProgramsWidget::selectedTags() const {
+    return _selectedTags->tags();
+}
+
+QString ProgramsWidget::searchText() const {
+    return _search->text();
+}
+
+void ProgramsWidget::setSearchText(const QString& text) {
+    _search->setText(text);
 }
 
 void ProgramsWidget::connectedStatusChanged(Cluster::ID cluster, Node::ID) {
