@@ -78,6 +78,8 @@ set(TRAY_FILES
   outputdecoder.h
   processhandler.cpp
   processhandler.h
+  processtree.cpp
+  processtree.h
   sockethandler.cpp
   sockethandler.h
 )

@@ -41,8 +41,11 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QProcess>
+#include <Windows.h>
+#include <algorithm>
 #include <chrono>
 #include <format>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -128,6 +131,14 @@ namespace {
         return msg;
     }
 
+    // Starts the TestHelper with its output forwarded, so that the id of a process that
+    // it spawns can be read with `spawnedProcessId`
+    nlohmann::json spawnCommand(int id, std::string parameters) {
+        common::StartCommandMessage msg = startCommand(id, std::move(parameters));
+        msg.forwardStdOutStdErr = true;
+        return msg;
+    }
+
     nlohmann::json exitCommand(int id) {
         common::ExitCommandMessage msg;
         msg.id = id;
@@ -136,6 +147,51 @@ namespace {
 
     std::string helperCommand(std::string_view parameters) {
         return std::format("\"{}\" {}", TEST_HELPER, parameters);
+    }
+
+    // A process that was not started by the ProcessHandler itself, but by one of its
+    // processes. The handle keeps the process id from being reused by another process
+    class ExternalProcess {
+    public:
+        explicit ExternalProcess(DWORD processId)
+            : _handle(OpenProcess(SYNCHRONIZE, FALSE, processId))
+        {}
+
+        ~ExternalProcess() {
+            if (_handle) {
+                CloseHandle(_handle);
+            }
+        }
+
+        ExternalProcess(const ExternalProcess&) = delete;
+        ExternalProcess& operator=(const ExternalProcess&) = delete;
+
+        bool isValid() const {
+            return _handle != nullptr;
+        }
+
+        bool isRunning() const {
+            return WaitForSingleObject(_handle, 0) == WAIT_TIMEOUT;
+        }
+
+    private:
+        HANDLE _handle = nullptr;
+    };
+
+    // Waits until the process with the provided id, which was started with a `spawn`
+    // command, has written the id of the process that it spawned and opens that process
+    std::unique_ptr<ExternalProcess> spawnedProcess(const Recorder& rec, int id) {
+        std::string output;
+        const bool hasOutput = waitUntil([&]() {
+            output = rec.output(id, OutputType::StdOut);
+            return output.find('\n') != std::string::npos;
+        });
+        REQUIRE(hasOutput);
+
+        auto process = std::make_unique<ExternalProcess>(std::stoul(output));
+        REQUIRE(process->isValid());
+        REQUIRE(process->isRunning());
+        return process;
     }
 
     // Returns the number of QProcess objects that the handler still owns, after deleting
@@ -230,6 +286,69 @@ TEST_CASE("ProcessHandler: Exit stops a process without restarting it",
     CHECK(ownedProcesses(handler) == 0);
 }
 
+TEST_CASE("ProcessHandler: Exit also stops the processes that the program started",
+          "[ProcessHandler]")
+{
+    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(spawnCommand(1, "spawn:sleep:30000 sleep:30000"), "test");
+    const std::unique_ptr<ExternalProcess> child = spawnedProcess(rec, 1);
+
+    handler.handleSocketMessage(exitCommand(1), "test");
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }, 5s));
+
+    // The process is only reported as ended once the process that it started has ended
+    CHECK_FALSE(child->isRunning());
+    CHECK(rec.statuses(1).back() == Status::NormalExit);
+    CHECK(ownedProcesses(handler) == 0);
+}
+
+TEST_CASE("ProcessHandler: Exit waits for the processes that the program started",
+          "[ProcessHandler]")
+{
+    // The program ends on its own shortly after it was asked to exit, but the process
+    // that it started keeps running until it is killed after the timeout
+    ProcessHandler handler = ProcessHandler(1500ms);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(spawnCommand(1, "spawn:sleep:30000 sleep:300"), "test");
+    const std::unique_ptr<ExternalProcess> child = spawnedProcess(rec, 1);
+    handler.handleSocketMessage(exitCommand(1), "test");
+
+    processEventsFor(800ms);
+    CHECK(rec.closed.empty());
+    CHECK(child->isRunning());
+
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }, 5s));
+    CHECK_FALSE(child->isRunning());
+    CHECK(rec.statuses(1).back() == Status::NormalExit);
+    CHECK(ownedProcesses(handler) == 0);
+}
+
+TEST_CASE("ProcessHandler: Repeated exit kills the process right away",
+          "[ProcessHandler]")
+{
+    ProcessHandler handler = ProcessHandler(30s);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(startCommand(1, "sleep:30000", "", true), "test");
+    REQUIRE(waitUntil([&]() { return rec.started.size() == 1; }));
+
+    // The TestHelper ignores the first request, so it would only be killed after the
+    // timeout
+    handler.handleSocketMessage(exitCommand(1), "test");
+    processEventsFor(300ms);
+    CHECK(rec.closed.empty());
+
+    handler.handleSocketMessage(exitCommand(1), "test");
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }, 5s));
+    CHECK(rec.statuses(1).back() == Status::NormalExit);
+
+    processEventsFor(300ms);
+    CHECK(rec.started == std::vector{ 1 });
+}
+
 TEST_CASE("ProcessHandler: Exit of an unknown process", "[ProcessHandler]") {
     ProcessHandler handler = ProcessHandler(TerminateTimeout);
     Recorder rec = Recorder(handler);
@@ -245,15 +364,39 @@ TEST_CASE("ProcessHandler: KillAll", "[ProcessHandler]") {
     Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(startCommand(1, "sleep:30000"), "test");
-    handler.handleSocketMessage(startCommand(2, "sleep:30000"), "test");
+    handler.handleSocketMessage(spawnCommand(2, "spawn:sleep:30000 sleep:30000"), "test");
     REQUIRE(waitUntil([&]() { return rec.started.size() == 2; }));
+    const std::unique_ptr<ExternalProcess> child = spawnedProcess(rec, 2);
 
     handler.handleSocketMessage(common::KillAllMessage(), "test");
 
+    // The processes are only reported as ended once they have actually ended
+    CHECK(rec.closed.empty());
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 2; }, 5s));
+    std::ranges::sort(rec.closed);
     CHECK(rec.closed == std::vector{ 1, 2 });
+    CHECK_FALSE(child->isRunning());
     CHECK(rec.statuses(1).back() == Status::NormalExit);
     CHECK(rec.statuses(2).back() == Status::NormalExit);
     CHECK(ownedProcesses(handler) == 0);
+}
+
+TEST_CASE("ProcessHandler: Destroying the handler stops all processes",
+          "[ProcessHandler]")
+{
+    std::unique_ptr<ExternalProcess> child;
+    {
+        ProcessHandler handler = ProcessHandler(TerminateTimeout);
+        Recorder rec = Recorder(handler);
+
+        handler.handleSocketMessage(
+            spawnCommand(1, "spawn:sleep:30000 sleep:30000"),
+            "test"
+        );
+        child = spawnedProcess(rec, 1);
+    }
+
+    CHECK(waitUntil([&]() { return !child->isRunning(); }, 5s));
 }
 
 TEST_CASE("ProcessHandler: Duplicate start command is ignored", "[ProcessHandler]") {

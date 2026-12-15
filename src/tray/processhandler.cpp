@@ -39,9 +39,11 @@
 #include "logging.h"
 #include "messages.h"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <utility>
+#include <vector>
 
 namespace {
     common::ProcessStatusMessage::Status toTrayStatus(QProcess::ProcessError error) {
@@ -76,6 +78,11 @@ namespace {
 
     // The maximum number of bytes of output that is sent in a single message
     constexpr size_t MaxOutputMessageSize = 1024 * 1024;
+
+    // How often to check whether the processes that a process started have ended, if
+    // the process was asked to exit but the processes it started are still running
+    constexpr std::chrono::milliseconds EndingCheckInterval =
+        std::chrono::milliseconds(100);
 } // namespace
 
 namespace tray {
@@ -84,10 +91,18 @@ ProcessHandler::ProcessHandler(std::chrono::milliseconds terminateTimeout)
     : _terminateTimeout(terminateTimeout)
 {
     Debug("Creating process handler");
+
+    _endingTimer.setInterval(EndingCheckInterval);
+    connect(&_endingTimer, &QTimer::timeout, this, &ProcessHandler::checkEndingProcesses);
 }
 
 ProcessHandler::~ProcessHandler() {
     Debug("Destroying process handler");
+
+    // Destroying a QProcess kills the process, but not the processes that it started
+    for (const std::pair<const int, ProcessInfo>& p : _processes) {
+        p.second.processTree.kill();
+    }
 }
 
 void ProcessHandler::newConnection() {
@@ -244,23 +259,33 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
 
     Debug(std::format("Found process {}", p->second.processId));
 
-    common::ProcessStatusMessage msg;
-    msg.processId = p->second.processId;
     if (p->second.wasUserTerminated) {
-        // If the user terminated the process it will report back an exitStatus of
-        // 'CrashExit', which does not really convey the right reason to the user
-        msg.status = common::ProcessStatusMessage::Status::NormalExit;
-    }
-    else {
-        msg.status = toTrayStatus(exitStatus);
+        // The user wants the process to stop, so it is not restarted, even though it is
+        // reported as crashed if it was killed. It is only reported as ended once the
+        // processes that it started have ended as well, for example the application that
+        // a launcher started
+        if (p->second.processTree.isRunning()) {
+            Debug(std::format(
+                "Waiting for the processes started by process {} to end",
+                p->second.processId
+            ));
+            if (!_endingTimer.isActive()) {
+                _endingTimer.start();
+            }
+        }
+        else {
+            removeUserTerminatedProcess(p);
+        }
+        return;
     }
 
-    // Only a crashed process is restarted. A process that was ended by the user is also
-    // reported as crashed, as it was killed, but the user wanted it to stop
+    common::ProcessStatusMessage msg;
+    msg.processId = p->second.processId;
+    msg.status = toTrayStatus(exitStatus);
+
+    // Only a crashed process is restarted
     const bool shouldRestart =
-        p->second.shouldAutoRestart &&
-        !p->second.wasUserTerminated &&
-        exitStatus == QProcess::CrashExit;
+        p->second.shouldAutoRestart && exitStatus == QProcess::CrashExit;
     if (!shouldRestart) {
         // Inform C-Troll about the death of the process
         emit sendSocketMessage(msg);
@@ -350,6 +375,7 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
     ProcessInfo info = {
         .processId = cmd.id,
         .process = proc,
+        .processTree = ProcessTree(*proc),
         .executable = cmd.executable,
         .programId = cmd.programId,
         .configurationId = cmd.configurationId,
@@ -473,6 +499,13 @@ void ProcessHandler::exitProcess(int id) {
     }
 
     ProcessInfo& info = it->second;
+    if (info.wasUserTerminated) {
+        // The process was already asked to exit, but it or a process that it started is
+        // still running. Asking again means that the user doesn't want to wait any longer
+        Log(std::format("Killing process {} as it was asked to exit again", id));
+        killProcess(info);
+        return;
+    }
     info.wasUserTerminated = true;
 
     if (info.preStartProcess || info.process->state() == QProcess::NotRunning) {
@@ -483,35 +516,92 @@ void ProcessHandler::exitProcess(int id) {
     }
 
     // On Windows, `terminate` asks the windows of the process to close, which console
-    // applications and hanging processes ignore. Those are killed after the timeout. If
-    // the process ends before that, the QProcess is deleted, which also stops the timer.
-    // The status of the process is sent once it has ended (see `handleFinished`)
+    // applications and hanging processes ignore. The processes that it started are asked
+    // in the same way. Those that are still running are killed after the timeout. If all
+    // of them end before that, the QProcess is deleted, which also stops the timer. The
+    // status of the process is sent once all of them have ended (see `handleFinished`)
     Debug("Terminating existing process");
     QProcess* process = info.process;
     process->terminate();
+    info.processTree.close(process->processId());
     QTimer::singleShot(
         _terminateTimeout,
         process,
-        [process, id]() {
-            if (process->state() != QProcess::NotRunning) {
+        [this, id]() {
+            const auto p = _processes.find(id);
+            if (p == _processes.end()) {
+                return;
+            }
+
+            const bool isRunning = p->second.process->state() != QProcess::NotRunning ||
+                                   p->second.processTree.isRunning();
+            if (isRunning) {
                 Log(std::format("Killing process {} as it did not exit in time", id));
-                process->kill();
+                killProcess(p->second);
             }
         }
     );
 }
 
 void ProcessHandler::killAllProcesses() {
-    // Removing a process invalidates the iterator, so we always remove the first one
-    while (!_processes.empty()) {
-        const auto it = _processes.begin();
-        Log(std::format("Killing process {}", it->second.processId));
+    // Processes that were not started yet are removed right away, which invalidates the
+    // iterator, so they are collected first. All other processes are removed once they
+    // and the processes that they started have ended (see `handleFinished`)
+    std::vector<int> notStarted;
+    for (std::pair<const int, ProcessInfo>& p : _processes) {
+        Log(std::format("Killing process {}", p.first));
+        p.second.wasUserTerminated = true;
 
-        it->second.wasUserTerminated = true;
-        if (it->second.process->state() != QProcess::NotRunning) {
-            it->second.process->kill();
+        if (p.second.preStartProcess) {
+            notStarted.push_back(p.first);
         }
-        removeUserTerminatedProcess(it);
+        else {
+            killProcess(p.second);
+        }
+    }
+
+    for (const int id : notStarted) {
+        removeUserTerminatedProcess(_processes.find(id));
+    }
+}
+
+void ProcessHandler::killProcess(const ProcessInfo& info) {
+    info.processTree.kill();
+    if (info.process->state() != QProcess::NotRunning) {
+        // The process is part of the tree, unless the tree could not be created
+        info.process->kill();
+    }
+}
+
+void ProcessHandler::checkEndingProcesses() {
+    // Removing a process invalidates the iterator, so they are collected first. A process
+    // that was asked to exit and that is no longer running is still kept if the
+    // processes that it started are still running
+    std::vector<int> ended;
+    bool isWaiting = false;
+    for (const std::pair<const int, ProcessInfo>& p : _processes) {
+        const bool isEnding =
+            p.second.wasUserTerminated &&
+            p.second.process->state() == QProcess::NotRunning;
+        if (!isEnding) {
+            continue;
+        }
+
+        if (p.second.processTree.isRunning()) {
+            isWaiting = true;
+        }
+        else {
+            ended.push_back(p.first);
+        }
+    }
+
+    for (const int id : ended) {
+        Debug(std::format("The processes started by process {} have ended", id));
+        removeUserTerminatedProcess(_processes.find(id));
+    }
+
+    if (!isWaiting) {
+        _endingTimer.stop();
     }
 }
 

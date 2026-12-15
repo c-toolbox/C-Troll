@@ -39,7 +39,9 @@
 
 #include "messages.h"
 #include "outputdecoder.h"
+#include "processtree.h"
 #include <QProcess>
+#include <QTimer>
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <map>
@@ -54,6 +56,10 @@ public:
     struct ProcessInfo {
         int processId = -1;
         QProcess* process = nullptr;
+
+        // The process together with all processes that it starts. When the process is
+        // asked to exit, all of them are ended
+        ProcessTree processTree;
 
         // The pre-start script of the process while it is running. The process itself is
         // only started after this script has finished
@@ -82,13 +88,16 @@ public:
         nlohmann::json startMessage;
 
         // This value is used to store whether the process was killed by user input and
-        // should thus not send out a CrashExit status
+        // should thus not send out a CrashExit status. Such a process is only reported as
+        // ended once all processes of its `processTree` have ended
         bool wasUserTerminated = false;
     };
 
     /**
-     * Creates a new handler for processes. If a process is asked to exit, it is killed if
-     * it is still running after the \p terminateTimeout has passed
+     * Creates a new handler for processes. If a process is asked to exit, it is killed,
+     * together with all processes that it started, if any of them is still running after
+     * the \p terminateTimeout has passed. All processes that are still running are
+     * killed when the handler is destroyed
      */
     explicit ProcessHandler(
         std::chrono::milliseconds terminateTimeout = std::chrono::seconds(5));
@@ -128,12 +137,21 @@ private:
     // Starts the program of the process with the provided id
     void startProgram(int id);
 
-    // Asks the process with the provided id to exit and kills it if it doesn't exit in
-    // time
+    // Asks the process with the provided id and the processes it started to exit and
+    // kills them if they don't exit in time. If the process was already asked to exit,
+    // they are killed right away
     void exitProcess(int id);
 
-    // Kills all processes and informs C-Troll about it
+    // Kills all processes and the processes they started. C-Troll is informed about
+    // each process once it has ended
     void killAllProcesses();
+
+    // Kills the process and all processes that it started
+    static void killProcess(const ProcessInfo& info);
+
+    // Reports and removes the processes that were ended at the request of the user and
+    // whose processes trees have ended since they were last checked
+    void checkEndingProcesses();
 
     // Informs C-Troll that the process was ended at the request of the user and removes
     // it
@@ -153,6 +171,11 @@ private:
     std::size_t _controllerDataHash = 0;
 
     const std::chrono::milliseconds _terminateTimeout;
+
+    // Checks the processes that were ended at the request of the user, but that started
+    // other processes which are still running. It is only active while there are such
+    // processes
+    QTimer _endingTimer;
 };
 
 } // namespace tray

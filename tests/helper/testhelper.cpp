@@ -40,6 +40,9 @@
 //   exit:<code>   Exits immediately with the given exit code. The code can be given in
 //                 decimal or, with a 0x prefix, in hexadecimal notation, so that codes
 //                 that Windows uses for crashes, such as 0xC0000005, can be used
+//   spawn:<cmd>   Starts another instance of this program with the single command
+//                 <cmd>, such as spawn:sleep:1000, without waiting for it, and writes the
+//                 process id of the new instance and a newline to the standard output
 // If no exit command is given, the program exits with code 0 after the last command
 
 #include <Windows.h>
@@ -72,6 +75,38 @@ namespace {
         std::fwrite(bytes.data(), 1, bytes.size(), stream);
         std::fflush(stream);
     }
+
+    void spawn(const std::string& command) {
+        std::wstring path = std::wstring(MAX_PATH, L'\0');
+        const DWORD length =
+            GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        path.resize(length);
+
+        std::wstring cmdline = L"\"" + path + L"\" " +
+                               std::wstring(command.begin(), command.end());
+        STARTUPINFOW startupInfo = { .cb = sizeof(STARTUPINFOW) };
+        PROCESS_INFORMATION processInfo = {};
+        const BOOL success = CreateProcessW(
+            path.c_str(),
+            cmdline.data(),
+            nullptr,
+            nullptr,
+            FALSE,
+            CREATE_NO_WINDOW,
+            nullptr,
+            nullptr,
+            &startupInfo,
+            &processInfo
+        );
+        if (!success) {
+            throw std::runtime_error("Could not spawn process");
+        }
+        CloseHandle(processInfo.hThread);
+        CloseHandle(processInfo.hProcess);
+
+        std::printf("%lu\n", processInfo.dwProcessId);
+        std::fflush(stdout);
+    }
 } // namespace
 
 int main(int argc, char** argv) {
@@ -98,6 +133,9 @@ int main(int argc, char** argv) {
             }
             else if (command == "sleep") {
                 std::this_thread::sleep_for(std::chrono::milliseconds(std::stoi(value)));
+            }
+            else if (command == "spawn") {
+                spawn(value);
             }
             else if (command == "exit") {
                 ExitProcess(static_cast<UINT>(std::stoul(value, nullptr, 0)));

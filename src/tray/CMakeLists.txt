@@ -38,6 +38,7 @@ set(HEADER_FILES
   mainwindow.h
   outputdecoder.h
   processhandler.h
+  processtree.h
   sockethandler.h
 )
 
@@ -48,6 +49,7 @@ set(SOURCE_FILES
   mainwindow.cpp
   outputdecoder.cpp
   processhandler.cpp
+  processtree.cpp
   sockethandler.cpp
 )
 

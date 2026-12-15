@@ -77,6 +77,16 @@ TEST_CASE("TestHelper: Output", "[TestHelper]") {
     CHECK(process.readAllStandardError() == QByteArray("A"));
 }
 
+TEST_CASE("TestHelper: Spawn", "[TestHelper]") {
+    QProcess process;
+    runHelper(process, { "spawn:exit:0" });
+    CHECK(process.exitCode() == 0);
+
+    const QByteArray output = process.readAllStandardOutput();
+    CHECK(output.endsWith('\n'));
+    CHECK(output.trimmed().toULong() > 0);
+}
+
 TEST_CASE("TestHelper: Invalid argument", "[TestHelper]") {
     QProcess process;
     runHelper(process, { "unknown:1" });
