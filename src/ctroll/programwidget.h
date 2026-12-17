@@ -42,11 +42,16 @@
 #include "process.h"
 #include "program.h"
 #include <map>
+#include <set>
+#include <string>
+#include <vector>
 
 struct Cluster;
 class QBoxLayout;
+class QLabel;
 class QLineEdit;
 class QMenu;
+class QScrollArea;
 
 namespace ctroll::programs {
 
@@ -156,10 +161,12 @@ private:
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-class TagsWidget : public QGroupBox {
+/// A vertical list of tag buttons, sorted alphabetically
+class TagsWidget : public QWidget {
 Q_OBJECT
 public:
-    explicit TagsWidget(QString title);
+    /// If \p isSelection is true, the buttons are shown in their checked state
+    explicit TagsWidget(bool isSelection);
 
     void addTag(std::string tag);
     void removeTag(const std::string& tag);
@@ -172,6 +179,48 @@ private:
     std::map<std::string, QPushButton*> _buttons;
 
     QBoxLayout* _layout = nullptr;
+    bool _isSelection = false;
+};
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
+/// A group of tags, consisting of the tags that can be picked and the tags that are
+/// selected. A program matches the group if it has all of the selected tags
+class TagGroupWidget : public QWidget {
+Q_OBJECT
+public:
+    TagGroupWidget();
+
+    /// Updates the widget to reflect that this is the group at \p index out of \p nGroups
+    void setIndex(size_t index, size_t nGroups);
+
+    void selectTags(const std::vector<std::string>& tags);
+    std::vector<std::string> selectedTags() const;
+
+    /// Shows the \p tags as available, except the ones that are already selected
+    void setAvailableTags(const std::set<std::string>& tags);
+
+signals:
+    void selectionChanged();
+    void removeRequested();
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
+
+private:
+    /// Places the remove button on the right side of the group box's title line
+    void placeRemoveButton();
+    void updateSelectionVisibility();
+
+    QLabel* _orLabel = nullptr;
+    QGroupBox* _box = nullptr;
+    TagsWidget* _availableTags = nullptr;
+    QWidget* _separator = nullptr;
+    QLabel* _selectedLabel = nullptr;
+    TagsWidget* _selectedTags = nullptr;
+    QPushButton* _removeButton = nullptr;
 };
 
 
@@ -198,8 +247,9 @@ public:
 
     void processUpdated(Process::ID processId);
 
-    void selectTags(std::vector<std::string> tags);
-    std::vector<std::string> selectedTags() const;
+    /// Selects the tags in each of the \p tagGroups, creating as many tag groups as needed
+    void selectTags(const std::vector<std::vector<std::string>>& tagGroups);
+    std::vector<std::vector<std::string>> selectedTags() const;
 
     QString searchText() const;
     void setSearchText(const QString& text);
@@ -224,14 +274,20 @@ signals:
 private:
     QWidget* createControls();
     QWidget* createPrograms();
+    QWidget* createAddTagGroupButton();
 
-    void tagsPicked(std::vector<std::string> tags);
+    TagGroupWidget* addTagGroup();
+    void removeTagGroup(TagGroupWidget* group);
+    void updateTagGroupIndices();
+
+    void tagsPicked();
     void updateAvailableTags();
     void updatedVisibilityState();
 
     QLineEdit* _search = nullptr;
-    TagsWidget* _availableTags = nullptr;
-    TagsWidget* _selectedTags = nullptr;
+    QScrollArea* _tagGroupsArea = nullptr;
+    QBoxLayout* _tagGroupsLayout = nullptr;
+    std::vector<TagGroupWidget*> _tagGroups;
 
     std::map<Program::ID, ProgramWidget*> _widgets;
 

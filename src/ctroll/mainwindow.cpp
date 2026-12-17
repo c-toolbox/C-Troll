@@ -251,7 +251,7 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
             "ones that did not exist"
         );
     }
-    createDataWidgets(defaultTags);
+    createDataWidgets(std::vector<std::vector<std::string>>{ defaultTags });
     _tabWidget->setCurrentIndex(0);
 
     // Open with a size that fits every tab, keeping the room for the Favorites tab even
@@ -404,7 +404,8 @@ void MainWindow::reloadData() {
     // Remember the state of the widgets that are recreated so that it can be restored
     const int currentTab = _tabWidget->currentIndex();
     const bool hadFavorites = _favoritesWidget != nullptr;
-    const std::vector<std::string> selectedTags = _programWidget->selectedTags();
+    const std::vector<std::vector<std::string>> selectedTags =
+        _programWidget->selectedTags();
     const QString searchText = _programWidget->searchText();
 
     try {
@@ -460,7 +461,9 @@ void MainWindow::reloadData() {
     _trayIcon.showMessage("New Data", Text);
 }
 
-void MainWindow::createDataWidgets(const std::vector<std::string>& selectedTags) {
+void MainWindow::createDataWidgets(
+                                const std::vector<std::vector<std::string>>& selectedTags)
+{
     assert(!_favoritesWidget && !_programWidget && !_clustersWidget);
 
     // Favorites
@@ -492,15 +495,16 @@ void MainWindow::createDataWidgets(const std::vector<std::string>& selectedTags)
     // Programs
     _programWidget = new programs::ProgramsWidget;
 
-    // Tags that no longer exist can't be selected
-    std::vector<std::string> tags = selectedTags;
-    std::erase_if(
-        tags,
-        [](const std::string& tag) { return !data::tags().contains(tag); }
-    );
-    if (!tags.empty()) {
-        _programWidget->selectTags(tags);
+    // Tags that no longer exist can't be selected. The groups themselves are kept, even
+    // if they end up empty, so that the layout of the tag groups stays the same
+    std::vector<std::vector<std::string>> tagGroups = selectedTags;
+    for (std::vector<std::string>& tags : tagGroups) {
+        std::erase_if(
+            tags,
+            [](const std::string& tag) { return !data::tags().contains(tag); }
+        );
     }
+    _programWidget->selectTags(tagGroups);
     connect(
         _programWidget, &programs::ProgramsWidget::startProgram,
         this, &MainWindow::startProgram

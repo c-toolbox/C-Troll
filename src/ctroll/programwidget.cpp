@@ -47,6 +47,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QScrollArea>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <ranges>
@@ -407,7 +408,7 @@ ProgramWidget::ProgramWidget(const Program& program)
         }
     );
     layout->addWidget(gotoFolder, 0, Qt::AlignTop);
- 
+
     // Only enable the button if the program exists on this machine
     if (std::filesystem::exists(program.executable)) {
         gotoFolder->setEnabled(true);
@@ -446,12 +447,12 @@ void ProgramWidget::processUpdated(Process::ID processId) {
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
-TagsWidget::TagsWidget(QString title)
-    : QGroupBox(std::move(title))
+TagsWidget::TagsWidget(bool isSelection)
+    : _isSelection(isSelection)
 {
     _layout = new QVBoxLayout(this);
-    _layout->setContentsMargins(5, 5, 5, 5);
-    _layout->addStretch();
+    _layout->setContentsMargins(0, 0, 0, 0);
+    _layout->setSpacing(3);
 }
 
 void TagsWidget::addTag(std::string tag) {
@@ -474,11 +475,12 @@ void TagsWidget::addTag(std::string tag) {
     );
     button->setStyleSheet(QString::fromStdString(colorText));
     button->setCheckable(true);
+    button->setChecked(_isSelection);
     connect(button, &QPushButton::clicked, [this, tag]() { emit pickedTag(tag); });
 
     // Find the position in the list of buttons where to insert the new tag alphabetically
     int position = 0;
-    for (position = 0; position < _layout->count() - 1; position++) {
+    for (position = 0; position < _layout->count(); position++) {
         QPushButton* w = static_cast<QPushButton*>(_layout->itemAt(position)->widget());
         std::string label = w->text().toStdString();
         if (tag < label) {
@@ -507,6 +509,136 @@ std::vector<std::string> TagsWidget::tags() const {
         selectedTags.push_back(p.first);
     }
     return selectedTags;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
+TagGroupWidget::TagGroupWidget() {
+    QBoxLayout* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    _orLabel = new QLabel("OR");
+    _orLabel->setAlignment(Qt::AlignCenter);
+    QFont font = _orLabel->font();
+    font.setBold(true);
+    _orLabel->setFont(font);
+    layout->addWidget(_orLabel);
+
+    _box = new QGroupBox("Tags");
+    layout->addWidget(_box);
+    QBoxLayout* boxLayout = new QVBoxLayout(_box);
+    boxLayout->setContentsMargins(4, 2, 4, 4);
+    boxLayout->setSpacing(3);
+
+    _availableTags = new TagsWidget(false);
+    connect(
+        _availableTags, &TagsWidget::pickedTag,
+        [this](const std::string& tag) {
+            _availableTags->removeTag(tag);
+            _selectedTags->addTag(tag);
+            updateSelectionVisibility();
+            emit selectionChanged();
+        }
+    );
+    boxLayout->addWidget(_availableTags);
+
+    // The selected tags are placed at the bottom of the box
+    boxLayout->addStretch(1);
+
+    _separator = new QFrame;
+    _separator->setObjectName("separator");
+    _separator->setFixedHeight(1);
+    boxLayout->addWidget(_separator);
+
+    _selectedLabel = new QLabel("Selected");
+    _selectedLabel->setObjectName("selected");
+    boxLayout->addWidget(_selectedLabel);
+
+    _selectedTags = new TagsWidget(true);
+    connect(
+        _selectedTags, &TagsWidget::pickedTag,
+        [this](const std::string& tag) {
+            _selectedTags->removeTag(tag);
+            _availableTags->addTag(tag);
+            updateSelectionVisibility();
+            emit selectionChanged();
+        }
+    );
+    boxLayout->addWidget(_selectedTags);
+
+    // The remove button is not part of the layout, but placed in the title line of the box
+    _removeButton = new QPushButton("Remove", _box);
+    _removeButton->setObjectName("removegroup");
+    connect(_removeButton, &QPushButton::clicked, this, &TagGroupWidget::removeRequested);
+    _box->installEventFilter(this);
+
+    updateSelectionVisibility();
+}
+
+bool TagGroupWidget::eventFilter(QObject* object, QEvent* event) {
+    if (object == _box &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Show))
+    {
+        placeRemoveButton();
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void TagGroupWidget::placeRemoveButton() {
+    constexpr int RightMargin = 6;
+    const int height = _box->fontMetrics().height();
+    _removeButton->ensurePolished();
+    const int width = _removeButton->sizeHint().width();
+    _removeButton->setGeometry(_box->width() - width - RightMargin, 0, width, height);
+    _removeButton->raise();
+}
+
+void TagGroupWidget::updateSelectionVisibility() {
+    const bool hasSelection = !_selectedTags->tags().empty();
+    _separator->setVisible(hasSelection);
+    _selectedLabel->setVisible(hasSelection);
+    _selectedTags->setVisible(hasSelection);
+}
+
+void TagGroupWidget::setIndex(size_t index, size_t nGroups) {
+    _orLabel->setVisible(index > 0);
+    _removeButton->setVisible(nGroups > 1);
+    placeRemoveButton();
+}
+
+void TagGroupWidget::selectTags(const std::vector<std::string>& tags) {
+    const std::vector<std::string> selected = _selectedTags->tags();
+    for (const std::string& tag : tags) {
+        if (std::ranges::find(selected, tag) == selected.end()) {
+            _selectedTags->addTag(tag);
+        }
+    }
+    updateSelectionVisibility();
+}
+
+std::vector<std::string> TagGroupWidget::selectedTags() const {
+    return _selectedTags->tags();
+}
+
+void TagGroupWidget::setAvailableTags(const std::set<std::string>& tags) {
+    std::set<std::string> available = tags;
+    for (const std::string& tag : _selectedTags->tags()) {
+        available.erase(tag);
+    }
+
+    for (const std::string& tag : _availableTags->tags()) {
+        if (!available.contains(tag)) {
+            _availableTags->removeTag(tag);
+        }
+    }
+    const std::vector<std::string> current = _availableTags->tags();
+    for (const std::string& tag : available) {
+        if (std::ranges::find(current, tag) == current.end()) {
+            _availableTags->addTag(tag);
+        }
+    }
 }
 
 
@@ -636,12 +768,20 @@ ProgramsWidget::ProgramsWidget() {
     // the available programs
     updateAvailableTags();
 
+    // The bottom row contains the button to add tag groups below the tags and the bar to
+    // start custom programs below the programs. The button fills the height of the row
+    // so that it is as high as the bar next to it
+    layout->addWidget(createAddTagGroupButton(), 1, 0);
+
     CustomProgramWidget* customPrograms = new CustomProgramWidget(this);
     connect(
         customPrograms, &CustomProgramWidget::startCustomProgram,
         this, &ProgramsWidget::startCustomProgram
     );
-    layout->addWidget(customPrograms, 1, 0, 1, 2);
+    layout->addWidget(customPrograms, 1, 1);
+
+    // Only the top row grows, the bottom row keeps the height of the bar
+    layout->setRowStretch(0, 1);
 }
 
 QWidget* ProgramsWidget::createControls() {
@@ -658,31 +798,79 @@ QWidget* ProgramsWidget::createControls() {
         [this](const QString& str) { emit searchUpdated(str.toLocal8Bit().constData()); }
     );
 
-    _availableTags = new TagsWidget("Tags");
-    connect(
-        _availableTags, &TagsWidget::pickedTag,
-        [this](const std::string& tag) {
-            _selectedTags->addTag(tag);
+    // The tag groups are placed in a scroll area as multiple groups might not fit. The
+    // button to add a group is outside of it so that it is always visible
+    _tagGroupsArea = new QScrollArea;
+    _tagGroupsArea->setWidgetResizable(true);
+    _tagGroupsArea->setFrameShape(QFrame::NoFrame);
+    _tagGroupsArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    QWidget* content = new QWidget;
+    _tagGroupsArea->setWidget(content);
+    _tagGroupsLayout = new QVBoxLayout(content);
+    _tagGroupsLayout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(_tagGroupsArea, 1);
 
-            std::vector<std::string> tags = _selectedTags->tags();
-            tagsPicked(tags);
-        }
-    );
-    layout->addWidget(_availableTags, 3);
-
-    _selectedTags = new TagsWidget("Selection");
-    connect(
-        _selectedTags, &TagsWidget::pickedTag,
-        [this](const std::string& tag) {
-            _selectedTags->removeTag(tag);
-
-            std::vector<std::string> tags = _selectedTags->tags();
-            tagsPicked(tags);
-        }
-    );
-    layout->addWidget(_selectedTags, 1);
+    addTagGroup();
 
     return controls;
+}
+
+QWidget* ProgramsWidget::createAddTagGroupButton() {
+    QPushButton* addGroup = new QPushButton("Add tag group");
+    addGroup->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    addGroup->setToolTip(
+        "Adds another group of tags. An application is shown if it has all of the "
+        "selected tags of at least one group"
+    );
+    connect(
+        addGroup, &QPushButton::clicked,
+        [this]() {
+            TagGroupWidget* group = addTagGroup();
+            // An empty group does not change which programs are shown, but the new group
+            // needs to know which tags it can offer
+            updateAvailableTags();
+
+            // Scroll to the new group once the layout has been updated to include it
+            QTimer::singleShot(
+                0, group,
+                [area = _tagGroupsArea, group]() { area->ensureWidgetVisible(group); }
+            );
+        }
+    );
+    return addGroup;
+}
+
+TagGroupWidget* ProgramsWidget::addTagGroup() {
+    TagGroupWidget* group = new TagGroupWidget;
+    connect(group, &TagGroupWidget::selectionChanged, this, &ProgramsWidget::tagsPicked);
+    connect(
+        group, &TagGroupWidget::removeRequested,
+        this, [this, group]() { removeTagGroup(group); }
+    );
+    _tagGroupsLayout->addWidget(group, 1);
+    _tagGroups.push_back(group);
+    updateTagGroupIndices();
+    return group;
+}
+
+void ProgramsWidget::removeTagGroup(TagGroupWidget* group) {
+    const auto it = std::ranges::find(_tagGroups, group);
+    assert(it != _tagGroups.end());
+    _tagGroups.erase(it);
+
+    _tagGroupsLayout->removeWidget(group);
+    // The removal was triggered by a button inside the group, so it can't be deleted now
+    group->hide();
+    group->deleteLater();
+
+    updateTagGroupIndices();
+    tagsPicked();
+}
+
+void ProgramsWidget::updateTagGroupIndices() {
+    for (size_t i = 0; i < _tagGroups.size(); i++) {
+        _tagGroups[i]->setIndex(i, _tagGroups.size());
+    }
 }
 
 QWidget* ProgramsWidget::createPrograms() {
@@ -743,23 +931,35 @@ void ProgramsWidget::processUpdated(Process::ID processId) {
     }
 }
 
-void ProgramsWidget::selectTags(std::vector<std::string> tags) {
+void ProgramsWidget::selectTags(const std::vector<std::vector<std::string>>& tagGroups) {
     // Check that all that want to be picked also exist
     assert(
         std::ranges::all_of(
-            tags,
-            [](std::string tag) { return data::tags().contains(tag); }
+            tagGroups,
+            [](const std::vector<std::string>& tags) {
+                return std::ranges::all_of(
+                    tags,
+                    [](const std::string& tag) { return data::tags().contains(tag); }
+                );
+            }
         )
     );
 
-    for (const std::string& tag : tags) {
-        _selectedTags->addTag(tag);
+    while (_tagGroups.size() < tagGroups.size()) {
+        addTagGroup();
     }
-    tagsPicked(tags);
+    for (size_t i = 0; i < tagGroups.size(); i++) {
+        _tagGroups[i]->selectTags(tagGroups[i]);
+    }
+    tagsPicked();
 }
 
-std::vector<std::string> ProgramsWidget::selectedTags() const {
-    return _selectedTags->tags();
+std::vector<std::vector<std::string>> ProgramsWidget::selectedTags() const {
+    std::vector<std::vector<std::string>> res;
+    for (const TagGroupWidget* group : _tagGroups) {
+        res.push_back(group->selectedTags());
+    }
+    return res;
 }
 
 QString ProgramsWidget::searchText() const {
@@ -776,17 +976,20 @@ void ProgramsWidget::connectedStatusChanged(Cluster::ID cluster, Node::ID) {
     }
 }
 
-void ProgramsWidget::tagsPicked(std::vector<std::string> tags) {
-    if (tags.empty()) {
-        for (std::pair<const Program::ID, VisibilityInfo>& p : _visibilities) {
-            p.second.byTag = true;
-        }
-    }
-    else {
-        for (std::pair<const Program::ID, VisibilityInfo>& p : _visibilities) {
-            const bool hasTag = data::hasTag(p.first, tags);
-            p.second.byTag = hasTag;
-        }
+void ProgramsWidget::tagsPicked() {
+    // Within a group all tags have to match, and a program is shown if it matches any of
+    // the groups. Groups without a selection are ignored, as otherwise adding an empty
+    // group would show all programs again
+    std::vector<std::vector<std::string>> groups = selectedTags();
+    std::erase_if(groups, [](const std::vector<std::string>& g) { return g.empty(); });
+
+    for (std::pair<const Program::ID, VisibilityInfo>& p : _visibilities) {
+        p.second.byTag = groups.empty() || std::ranges::any_of(
+            groups,
+            [id = p.first](const std::vector<std::string>& g) {
+                return data::hasTag(id, g);
+            }
+        );
     }
 
     updateAvailableTags();
@@ -794,32 +997,22 @@ void ProgramsWidget::tagsPicked(std::vector<std::string> tags) {
 }
 
 void ProgramsWidget::updateAvailableTags() {
-    // Only offer tags that belong to at least one program that is still shown after
-    // filtering by the selected tags. Tags that are already selected are not offered
-    std::set<std::string> available;
-    for (const std::pair<const Program::ID, VisibilityInfo>& p : _visibilities) {
-        if (!p.second.byTag) {
-            continue;
-        }
+    // Each group only offers the tags that belong to at least one program that matches
+    // that group's own selection
+    for (TagGroupWidget* group : _tagGroups) {
+        const std::vector<std::string> selection = group->selectedTags();
 
-        const Program* program = data::findProgram(p.first);
-        assert(program);
-        available.insert(program->tags.begin(), program->tags.end());
-    }
-    for (const std::string& tag : _selectedTags->tags()) {
-        available.erase(tag);
-    }
+        std::set<std::string> available;
+        for (const std::pair<const Program::ID, ProgramWidget*>& p : _widgets) {
+            if (!selection.empty() && !data::hasTag(p.first, selection)) {
+                continue;
+            }
 
-    for (const std::string& tag : _availableTags->tags()) {
-        if (!available.contains(tag)) {
-            _availableTags->removeTag(tag);
+            const Program* program = data::findProgram(p.first);
+            assert(program);
+            available.insert(program->tags.begin(), program->tags.end());
         }
-    }
-    const std::vector<std::string> current = _availableTags->tags();
-    for (const std::string& tag : available) {
-        if (std::ranges::find(current, tag) == current.end()) {
-            _availableTags->addTag(tag);
-        }
+        group->setAvailableTags(available);
     }
 }
 

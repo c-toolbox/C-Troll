@@ -110,7 +110,7 @@ private:
     void reloadData();
 
     /// Creates the widgets that show the loaded data and adds them to the tab widget
-    void createDataWidgets(const std::vector<std::string>& selectedTags);
+    void createDataWidgets(const std::vector<std::vector<std::string>>& selectedTags);
 
     /// Removes the widgets that show the loaded data. This has to happen before the
     /// data is replaced as the widgets refer to the loaded objects directly
