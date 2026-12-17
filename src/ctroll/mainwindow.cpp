@@ -148,7 +148,8 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     Log("Status", std::format("Loading programs from '{}'", config.applicationPath));
     if (!std::filesystem::exists(config.applicationPath)) {
         std::string msg = std::format(
-            "Could not find application path '{}'", config.applicationPath
+            "Could not find application path '{}' (current working directory: '{}')",
+            config.applicationPath, std::filesystem::current_path().string()
         );
         QMessageBox::critical(nullptr, "Error loading", QString::fromStdString(msg));
         exit(EXIT_FAILURE);
@@ -156,7 +157,10 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
 
     Log("Status", std::format("Loading nodes from '{}'", config.nodePath));
     if (!std::filesystem::exists(config.nodePath)) {
-        std::string msg = std::format("Could not find node path '{}'", config.nodePath);
+        std::string msg = std::format(
+            "Could not find node path '{}' (current working directory: '{}')",
+            config.nodePath, std::filesystem::current_path().string()
+        );
         QMessageBox::critical(nullptr, "Error loading", QString::fromStdString(msg));
         exit(EXIT_FAILURE);
     }
@@ -164,7 +168,8 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
     Log("Status", std::format("Loading clusters from '{}'", config.clusterPath));
     if (!std::filesystem::exists(config.clusterPath)) {
         std::string msg = std::format(
-            "Could not find cluster path '{}'", config.clusterPath
+            "Could not find cluster path '{}' (current working directory: '{}')",
+            config.clusterPath, std::filesystem::current_path().string()
         );
         QMessageBox::critical(nullptr, "Error loading", QString::fromStdString(msg));
         exit(EXIT_FAILURE);
