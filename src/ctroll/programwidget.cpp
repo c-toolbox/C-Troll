@@ -360,7 +360,9 @@ ProgramWidget::ProgramWidget(const Program& program)
     setToolTip(QString::fromStdString(program.description));
 
     QBoxLayout* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(5, 5, 5, 5);
+    // The space for the title is reserved by the padding in the stylesheet, so only a
+    // small gap is needed at the top
+    layout->setContentsMargins(5, 2, 5, 5);
     layout->setSpacing(10);
 
     layout->addWidget(new TagInfoWidget(program.tags));
@@ -391,12 +393,14 @@ ProgramWidget::ProgramWidget(const Program& program)
         layout->addWidget(w);
     }
 
-    QPushButton* gotoFolder = new QPushButton;
+    // The button is not part of the layout, but placed in the title line of the box by
+    // the resizeEvent so that the clusters can use the full width
+    QPushButton* gotoFolder = new QPushButton(this);
+    _gotoFolder = gotoFolder;
     gotoFolder->setObjectName("gotoFolder");
     gotoFolder->setIcon(gotoFolder->style()->standardIcon(QStyle::SP_DirIcon));
     gotoFolder->setFlat(true);
     gotoFolder->setContentsMargins(0, 0, 0, 0);
-    gotoFolder->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Minimum);
 
     connect(
         gotoFolder, &QPushButton::clicked,
@@ -407,7 +411,6 @@ ProgramWidget::ProgramWidget(const Program& program)
             QDesktopServices::openUrl(QString::fromStdString(path));
         }
     );
-    layout->addWidget(gotoFolder, 0, Qt::AlignTop);
 
     // Only enable the button if the program exists on this machine
     if (std::filesystem::exists(program.executable)) {
@@ -423,6 +426,18 @@ ProgramWidget::ProgramWidget(const Program& program)
             "Unable to find the executable '{}' on this computer", program.executable
         )));
     }
+}
+
+void ProgramWidget::resizeEvent(QResizeEvent* event) {
+    QGroupBox::resizeEvent(event);
+
+    // Place the button in the top right corner at its natural size
+    constexpr int Margin = 2;
+    const QSize size = _gotoFolder->sizeHint();
+    _gotoFolder->setGeometry(
+        width() - size.width() - Margin, Margin, size.width(), size.height()
+    );
+    _gotoFolder->raise();
 }
 
 void ProgramWidget::updateStatus(Cluster::ID clusterId) {
@@ -876,11 +891,12 @@ void ProgramsWidget::updateTagGroupIndices() {
 QWidget* ProgramsWidget::createPrograms() {
     QScrollArea* area = new QScrollArea;
     area->setWidgetResizable(true);
+    area->setFrameShape(QFrame::NoFrame);
     area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     QWidget* content = new QWidget;
     area->setWidget(content);
     QBoxLayout* contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(5, 5, 5, 5);
+    contentLayout->setContentsMargins(0, 5, 0, 5);
     area->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Expanding);
 
     for (const Program* p : data::programs()) {

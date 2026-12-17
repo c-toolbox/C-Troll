@@ -151,6 +151,46 @@ ctroll--programs--TagGroupWidget  QPushButton#removegroup {
   padding-right: 6px;
 }
 
+/* Each application is shown on a slightly brighter background than the window. The
+   title is placed inside the box, in the space reserved by the top padding */
+ctroll--programs--ProgramWidget {
+  background-color: #303030;
+  border: 1px solid #4a4a4a;
+  border-radius: 0px;
+  padding-top: 1.1em;
+}
+
+ctroll--programs--ProgramWidget::title {
+  subcontrol-origin: padding;
+  subcontrol-position: top left;
+  left: 6px;
+  top: 1px;
+}
+
+/* The cluster boxes inside an application. Their title is drawn across the top border,
+   with a background that matches the application box to hide the border behind it */
+ctroll--programs--ProgramWidget  ctroll--programs--ClusterWidget {
+  background-color: transparent;
+  border: 1px solid #5a5a5a;
+  border-radius: 0px;
+  margin-top: 0.65em;
+  padding-top: 0.5em;
+}
+
+ctroll--programs--ProgramWidget  ctroll--programs--ClusterWidget::title {
+  subcontrol-origin: margin;
+  subcontrol-position: top left;
+  left: 6px;
+  padding-left: 3px;
+  padding-right: 3px;
+  background-color: #303030;
+}
+
+/* Let the background of the application box show through */
+ctroll--programs--ProgramWidget  ctroll--programs--TagInfoWidget {
+  background-color: transparent;
+}
+
 ctroll--programs--ProgramWidget  ctroll--programs--TagInfoWidget {
   min-width: 0.5em;
   max-width: 1.25em;
@@ -163,7 +203,7 @@ ctroll--programs--ProgramWidget   QPushButton#gotoFolder {
   padding-top: 0px;
   padding-bottom: 0px;
   border-width: 0px;
-  border-radius: 5px;
+  border-radius: 0px;
 }
 
 ctroll--programs--ProgramWidget   QPushButton#gotoFolder:hover {
@@ -172,7 +212,7 @@ ctroll--programs--ProgramWidget   QPushButton#gotoFolder:hover {
 }
 
 ctroll--programs--ProgramWidget   QPushButton#gotoFolder:pressed {
-  background-color: #2c2c2c;
+  background-color: #383838;
   border: 1px outset #acacac;
 }
 

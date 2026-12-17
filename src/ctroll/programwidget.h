@@ -153,8 +153,12 @@ signals:
     void restartProcess(Process::ID processId);
     void stopProcess(Process::ID processId);
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
     std::map<Cluster::ID, ClusterWidget*> _widgets;
+    QPushButton* _gotoFolder = nullptr;
 };
 
 
