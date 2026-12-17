@@ -494,7 +494,10 @@ void TagsWidget::removeTag(const std::string& tag) {
     auto it = _buttons.find(tag);
     assert(it != _buttons.end());
     _layout->removeWidget(it->second);
-    delete it->second;
+    // The button might be the one whose click signal triggered this removal, so it can't
+    // be deleted right away
+    it->second->hide();
+    it->second->deleteLater();
     _buttons.erase(it);
 }
 
@@ -629,6 +632,10 @@ ProgramsWidget::ProgramsWidget() {
     layout->addWidget(createPrograms(), 0, 1);
     layout->setColumnStretch(1, 5);
 
+    // Needs to happen after the programs have been created as the tags shown depend on
+    // the available programs
+    updateAvailableTags();
+
     CustomProgramWidget* customPrograms = new CustomProgramWidget(this);
     connect(
         customPrograms, &CustomProgramWidget::startCustomProgram,
@@ -652,13 +659,9 @@ QWidget* ProgramsWidget::createControls() {
     );
 
     _availableTags = new TagsWidget("Tags");
-    for (const std::string& tag : data::tags()) {
-        _availableTags->addTag(tag);
-    }
     connect(
         _availableTags, &TagsWidget::pickedTag,
         [this](const std::string& tag) {
-            _availableTags->removeTag(tag);
             _selectedTags->addTag(tag);
 
             std::vector<std::string> tags = _selectedTags->tags();
@@ -672,7 +675,6 @@ QWidget* ProgramsWidget::createControls() {
         _selectedTags, &TagsWidget::pickedTag,
         [this](const std::string& tag) {
             _selectedTags->removeTag(tag);
-            _availableTags->addTag(tag);
 
             std::vector<std::string> tags = _selectedTags->tags();
             tagsPicked(tags);
@@ -751,7 +753,6 @@ void ProgramsWidget::selectTags(std::vector<std::string> tags) {
     );
 
     for (const std::string& tag : tags) {
-        _availableTags->removeTag(tag);
         _selectedTags->addTag(tag);
     }
     tagsPicked(tags);
@@ -788,7 +789,38 @@ void ProgramsWidget::tagsPicked(std::vector<std::string> tags) {
         }
     }
 
+    updateAvailableTags();
     updatedVisibilityState();
+}
+
+void ProgramsWidget::updateAvailableTags() {
+    // Only offer tags that belong to at least one program that is still shown after
+    // filtering by the selected tags. Tags that are already selected are not offered
+    std::set<std::string> available;
+    for (const std::pair<const Program::ID, VisibilityInfo>& p : _visibilities) {
+        if (!p.second.byTag) {
+            continue;
+        }
+
+        const Program* program = data::findProgram(p.first);
+        assert(program);
+        available.insert(program->tags.begin(), program->tags.end());
+    }
+    for (const std::string& tag : _selectedTags->tags()) {
+        available.erase(tag);
+    }
+
+    for (const std::string& tag : _availableTags->tags()) {
+        if (!available.contains(tag)) {
+            _availableTags->removeTag(tag);
+        }
+    }
+    const std::vector<std::string> current = _availableTags->tags();
+    for (const std::string& tag : available) {
+        if (std::ranges::find(current, tag) == current.end()) {
+            _availableTags->addTag(tag);
+        }
+    }
 }
 
 void ProgramsWidget::searchUpdated(std::string text) {

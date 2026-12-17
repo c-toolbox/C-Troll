@@ -226,6 +226,7 @@ private:
     QWidget* createPrograms();
 
     void tagsPicked(std::vector<std::string> tags);
+    void updateAvailableTags();
     void updatedVisibilityState();
 
     QLineEdit* _search = nullptr;
