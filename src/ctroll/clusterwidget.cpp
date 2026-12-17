@@ -255,17 +255,39 @@ ClustersWidget::ClustersWidget(bool showShutdownButton) {
         nodesLayout->setColumnStretch(Columns, 1);
 
         area->setWidget(content);
+        // The nodes only ever overflow vertically. Reserve room for the vertical scroll
+        // bar up front so that it doesn't steal width from the content when it appears,
+        // which would otherwise cause a useless horizontal scroll bar
+        area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        area->setMinimumWidth(
+            content->sizeHint().width() +
+            area->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, area) +
+            2 * area->frameWidth()
+        );
         layout->addWidget(area);
     }
 
     //
     // Actions
     {
-        QBoxLayout* actions = new QHBoxLayout;
-        actions->setContentsMargins(0, 0, 0, 0);
+        // Three equally stretched columns so that the selection label is centered
+        // independent of the widths of the button groups on either side
+        QGridLayout* bar = new QGridLayout;
+        bar->setContentsMargins(0, 0, 0, 0);
+        bar->setColumnStretch(0, 1);
+        bar->setColumnStretch(1, 1);
+        bar->setColumnStretch(2, 1);
+
+        QBoxLayout* selection = new QHBoxLayout;
+        selection->setContentsMargins(0, 0, 0, 0);
+        bar->addLayout(selection, 0, 0);
 
         _selectionLabel = new QLabel;
-        actions->addWidget(_selectionLabel);
+        bar->addWidget(_selectionLabel, 0, 1, Qt::AlignCenter);
+
+        QBoxLayout* actions = new QHBoxLayout;
+        actions->setContentsMargins(0, 0, 0, 0);
+        bar->addLayout(actions, 0, 2);
 
         QPushButton* selectAll = new QPushButton("Select all");
         connect(
@@ -277,7 +299,7 @@ ClustersWidget::ClustersWidget(bool showShutdownButton) {
                 selectionChanged();
             }
         );
-        actions->addWidget(selectAll);
+        selection->addWidget(selectAll);
 
         QPushButton* clear = new QPushButton("Clear selection");
         connect(
@@ -289,7 +311,8 @@ ClustersWidget::ClustersWidget(bool showShutdownButton) {
                 selectionChanged();
             }
         );
-        actions->addWidget(clear);
+        selection->addWidget(clear);
+        selection->addStretch();
 
         actions->addStretch();
 
@@ -349,7 +372,7 @@ ClustersWidget::ClustersWidget(bool showShutdownButton) {
             actions->addWidget(_shutdownNodes);
         }
 
-        layout->addLayout(actions);
+        layout->addLayout(bar);
     }
 
     selectionChanged();

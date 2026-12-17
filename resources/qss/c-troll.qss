@@ -416,6 +416,21 @@ ctroll--SettingsWidget  QPushButton#control {
   padding-right: 25%;
 }
 
+ctroll--SettingsWidget  QPushButton#openFolder {
+  background-color: transparent;
+  border-width: 0px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+ctroll--SettingsWidget  QPushButton#openFolder:hover {
+  background-color: #505055;
+}
+
+ctroll--SettingsWidget  QPushButton#openFolder:pressed {
+  background-color: #404045;
+}
+
 ctroll--SettingsWidget  ctroll--ColorWidget > QPushButton {
   height: 1em;
   width: 1em;

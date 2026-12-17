@@ -36,19 +36,64 @@
 
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QStyle>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
 #include <random>
+
+namespace {
+    QPushButton* createOpenFolderButton(QWidget* parent, QLineEdit* pathEdit) {
+        QPushButton* button = new QPushButton;
+        button->setObjectName("openFolder");
+        button->setFlat(true);
+        button->setIcon(button->style()->standardIcon(QStyle::SP_DirIcon));
+        button->setToolTip("Opens the folder in the file explorer");
+
+        QObject::connect(
+            button, &QPushButton::clicked,
+            [parent, pathEdit]() {
+                const QFileInfo info = QFileInfo(pathEdit->text());
+                const QString path = QDir::toNativeSeparators(info.absoluteFilePath());
+                if (!info.isDir()) {
+                    QMessageBox::warning(
+                        parent,
+                        "Open Folder",
+                        QString("The folder '%1' does not exist").arg(path)
+                    );
+                    return;
+                }
+
+                const bool success = QDesktopServices::openUrl(
+                    QUrl::fromLocalFile(info.absoluteFilePath())
+                );
+                if (!success) {
+                    QMessageBox::warning(
+                        parent,
+                        "Open Folder",
+                        QString("Could not open the folder '%1'").arg(path)
+                    );
+                }
+            }
+        );
+
+        return button;
+    }
+} // namespace
 
 namespace ctroll {
 
@@ -153,6 +198,7 @@ SettingsWidget::SettingsWidget(Configuration configuration,
             this, &SettingsWidget::valuesChanged
         );
         controlsLayout->addWidget(_applicationPath, 0, 1);
+        controlsLayout->addWidget(createOpenFolderButton(this, _applicationPath), 0, 2);
     }
 
     {
@@ -173,6 +219,7 @@ SettingsWidget::SettingsWidget(Configuration configuration,
             this, &SettingsWidget::valuesChanged
         );
         controlsLayout->addWidget(_clusterPath, 1, 1);
+        controlsLayout->addWidget(createOpenFolderButton(this, _clusterPath), 1, 2);
     }
 
     {
@@ -190,6 +237,7 @@ SettingsWidget::SettingsWidget(Configuration configuration,
         _nodePath->setToolTip(toolTip);
         connect(_nodePath, &QLineEdit::textEdited, this, &SettingsWidget::valuesChanged);
         controlsLayout->addWidget(_nodePath, 2, 1);
+        controlsLayout->addWidget(createOpenFolderButton(this, _nodePath), 2, 2);
     }
 
     {
@@ -210,7 +258,7 @@ SettingsWidget::SettingsWidget(Configuration configuration,
             _removalTimeout, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &SettingsWidget::valuesChanged
         );
-        controlsLayout->addWidget(_removalTimeout, 3, 1);
+        controlsLayout->addWidget(_removalTimeout, 3, 1, 1, 2);
     }
 
     {
