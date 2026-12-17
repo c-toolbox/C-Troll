@@ -50,6 +50,21 @@
 
 namespace tray {
 
+/**
+ * Determines how a process that crashes is restarted, if it is configured to be restarted
+ * automatically. The first restart happens after the \p initialDelay, and each following
+ * restart waits twice as long as the previous one, up to the \p maxDelay. A process that
+ * crashes more than \p maxRestarts times in a row, each time within the
+ * \p stableRunTime after it was started, is no longer restarted. A process that runs for
+ * longer than the \p stableRunTime before it crashes starts over with the initial delay
+ */
+struct RestartPolicy {
+    std::chrono::milliseconds initialDelay = std::chrono::seconds(1);
+    std::chrono::milliseconds maxDelay = std::chrono::seconds(30);
+    int maxRestarts = 5;
+    std::chrono::milliseconds stableRunTime = std::chrono::seconds(60);
+};
+
 class ProcessHandler : public QObject {
 Q_OBJECT
 public:
@@ -64,6 +79,17 @@ public:
         // The pre-start script of the process while it is running. The process itself is
         // only started after this script has finished
         QProcess* preStartProcess = nullptr;
+
+        // The timer that delays the restart of a crashed process while it is waiting. The
+        // pre-start script and the process are only started once it has fired
+        QTimer* restartTimer = nullptr;
+
+        // The number of times in a row that the process was restarted after it crashed
+        // shortly after it was started
+        int nRestarts = 0;
+
+        // The time at which the process was started
+        std::chrono::steady_clock::time_point startTime;
 
         // The decoders for the standard output and standard error of the process, if they
         // are forwarded to C-Troll. They are shared between copies of this struct, as
@@ -97,10 +123,12 @@ public:
      * Creates a new handler for processes. If a process is asked to exit, it is killed,
      * together with all processes that it started, if any of them is still running after
      * the \p terminateTimeout has passed. All processes that are still running are
-     * killed when the handler is destroyed
+     * killed when the handler is destroyed. Processes that crash and that should be
+     * restarted automatically are restarted according to the \p restartPolicy
      */
     explicit ProcessHandler(
-        std::chrono::milliseconds terminateTimeout = std::chrono::seconds(5));
+        std::chrono::milliseconds terminateTimeout = std::chrono::seconds(5),
+        RestartPolicy restartPolicy = RestartPolicy());
     ~ProcessHandler();
 
 public slots:
@@ -122,8 +150,16 @@ private slots:
     void handleStarted();
 
 private:
+    // Creates the process for the \p command and starts it after the \p delay. The
+    // \p nRestarts is the number of times in a row that the process has been restarted
+    // after crashing
     void createAndRunProcessFromCommandMessage(
-        const common::StartCommandMessage& command);
+        const common::StartCommandMessage& command, int nRestarts = 0,
+        std::chrono::milliseconds delay = std::chrono::milliseconds(0));
+
+    // Starts the pre-start script of the process with the provided id, if it has one, or
+    // the program itself otherwise
+    void runPreStartOrProgram(int id);
 
     // Sends everything that the process has written to the standard output or standard
     // error since the last call to C-Troll
@@ -171,6 +207,7 @@ private:
     std::size_t _controllerDataHash = 0;
 
     const std::chrono::milliseconds _terminateTimeout;
+    const RestartPolicy _restartPolicy;
 
     // Checks the processes that were ended at the request of the user, but that started
     // other processes which are still running. It is only active while there are such

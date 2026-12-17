@@ -95,8 +95,10 @@ namespace {
 
 namespace tray {
 
-ProcessHandler::ProcessHandler(std::chrono::milliseconds terminateTimeout)
+ProcessHandler::ProcessHandler(std::chrono::milliseconds terminateTimeout,
+                               RestartPolicy restartPolicy)
     : _terminateTimeout(terminateTimeout)
+    , _restartPolicy(restartPolicy)
 {
     Debug("Creating process handler");
 
@@ -241,6 +243,7 @@ void ProcessHandler::handleStarted() {
     assert(p != _processes.end());
     if (p != _processes.end()) {
         Debug(std::format("Found process {}", p->second.processId));
+        _processes[p->first].startTime = std::chrono::steady_clock::now();
 
         // Send out the TrayProcessStatus with the status string
         common::ProcessStatusMessage msg;
@@ -291,9 +294,25 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
     msg.processId = p->second.processId;
     msg.status = toTrayStatus(exitStatus);
 
-    // Only a crashed process is restarted
-    const bool shouldRestart =
-        p->second.shouldAutoRestart && exitStatus == QProcess::CrashExit;
+    // Only a crashed process is restarted. A process that keeps crashing shortly after it
+    // was started is restarted with increasing delays and eventually given up on, so that
+    // it doesn't occupy the node and flood C-Troll with messages
+    bool shouldRestart = p->second.shouldAutoRestart && exitStatus == QProcess::CrashExit;
+    int nRestarts = 0;
+    if (shouldRestart) {
+        const auto runTime = std::chrono::steady_clock::now() - p->second.startTime;
+        const bool wasStable = runTime >= _restartPolicy.stableRunTime;
+        nRestarts = wasStable ? 0 : p->second.nRestarts;
+
+        if (nRestarts >= _restartPolicy.maxRestarts) {
+            Log(std::format(
+                "Not restarting process {} as it crashed {} times in a row",
+                p->second.processId, nRestarts + 1
+            ));
+            shouldRestart = false;
+        }
+    }
+
     if (!shouldRestart) {
         // Inform C-Troll about the death of the process
         emit sendSocketMessage(msg);
@@ -304,8 +323,18 @@ void ProcessHandler::handleFinished(int, QProcess::ExitStatus exitStatus) {
     emit closedProcess(info);
 
     if (shouldRestart) {
-        Log(std::format("Restarting crashed process {}", info.processId));
-        createAndRunProcessFromCommandMessage(info.startMessage);
+        // The delay doubles with every restart. The number of doublings is limited, as
+        // the delay would otherwise overflow long before it reaches the maximum
+        std::chrono::milliseconds delay = _restartPolicy.initialDelay;
+        for (int i = 0; i < nRestarts && delay < _restartPolicy.maxDelay; i++) {
+            delay *= 2;
+        }
+        delay = std::min(delay, _restartPolicy.maxDelay);
+
+        Log(std::format(
+            "Restarting crashed process {} in {} ms", info.processId, delay.count()
+        ));
+        createAndRunProcessFromCommandMessage(info.startMessage, nRestarts + 1, delay);
     }
 }
 
@@ -351,7 +380,9 @@ void ProcessHandler::forwardOutput(QProcess* process,
 }
 
 void ProcessHandler::createAndRunProcessFromCommandMessage(
-                                                   const common::StartCommandMessage& cmd)
+                                                   const common::StartCommandMessage& cmd,
+                                                                            int nRestarts,
+                                                       std::chrono::milliseconds delay)
 {
     Debug("Starting process");
 
@@ -384,6 +415,7 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
         .processId = cmd.id,
         .process = proc,
         .processTree = ProcessTree(*proc),
+        .nRestarts = nRestarts,
         .executable = cmd.executable,
         .programId = cmd.programId,
         .configurationId = cmd.configurationId,
@@ -405,8 +437,41 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
     msg.status = common::ProcessStatusMessage::Status::Starting;
     emit sendSocketMessage(msg);
 
-    if (cmd.preStart.empty()) {
-        startProgram(cmd.id);
+    if (delay <= std::chrono::milliseconds(0)) {
+        runPreStartOrProgram(cmd.id);
+        return;
+    }
+
+    // While the process waits to be restarted, it is kept in the list of processes, so
+    // that it is reported to C-Troll as running and so that it can be stopped
+    QTimer* timer = new QTimer(this);
+    timer->setSingleShot(true);
+    _processes[cmd.id].restartTimer = timer;
+    const int id = cmd.id;
+    connect(
+        timer, &QTimer::timeout,
+        this, [this, id]() {
+            const auto it = _processes.find(id);
+            if (it == _processes.end() || !it->second.restartTimer) {
+                return;
+            }
+            std::exchange(it->second.restartTimer, nullptr)->deleteLater();
+            runPreStartOrProgram(id);
+        }
+    );
+    timer->start(delay);
+}
+
+void ProcessHandler::runPreStartOrProgram(int id) {
+    const auto it = _processes.find(id);
+    if (it == _processes.end()) {
+        return;
+    }
+    const common::StartCommandMessage command = it->second.startMessage;
+    const std::string& preStartCommand = command.preStart;
+
+    if (preStartCommand.empty()) {
+        startProgram(id);
         return;
     }
 
@@ -414,15 +479,14 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
     // started. Other nodes are unaffected as each Tray only waits for its own script. The
     // script runs asynchronously, so that the Tray can still handle messages while it is
     // running, for example a request to stop the process
-    Log(std::format("Starting pre-start script '{}'", cmd.preStart));
+    Log(std::format("Starting pre-start script '{}'", preStartCommand));
     QProcess* preStart = new QProcess(this);
-    _processes[cmd.id].preStartProcess = preStart;
+    it->second.preStartProcess = preStart;
 
     // Nobody reads the output of the script, so it is discarded rather than collected
     preStart->setStandardOutputFile(QProcess::nullDevice());
     preStart->setStandardErrorFile(QProcess::nullDevice());
 
-    const int id = cmd.id;
     connect(
         preStart, &QProcess::finished,
         this, [this, id](int exitCode, QProcess::ExitStatus) {
@@ -442,7 +506,7 @@ void ProcessHandler::createAndRunProcessFromCommandMessage(
             }
         }
     );
-    preStart->startCommand(QString::fromStdString(cmd.preStart));
+    preStart->startCommand(QString::fromStdString(preStartCommand));
 }
 
 void ProcessHandler::finishPreStart(int id) {
@@ -516,7 +580,8 @@ void ProcessHandler::exitProcess(int id) {
     }
     info.wasUserTerminated = true;
 
-    if (info.preStartProcess || info.process->state() == QProcess::NotRunning) {
+    const bool isWaiting = info.preStartProcess || info.restartTimer;
+    if (isWaiting || info.process->state() == QProcess::NotRunning) {
         // The process has not been started yet, so there is nothing to wait for
         Debug("Removing process that was not started yet");
         removeUserTerminatedProcess(it);
@@ -560,7 +625,7 @@ void ProcessHandler::killAllProcesses() {
         Log(std::format("Killing process {}", p.first));
         p.second.wasUserTerminated = true;
 
-        if (p.second.preStartProcess) {
+        if (p.second.preStartProcess || p.second.restartTimer) {
             notStarted.push_back(p.first);
         }
         else {
@@ -654,6 +719,12 @@ ProcessHandler::ProcessInfo ProcessHandler::removeProcess(
         info.preStartProcess->kill();
         info.preStartProcess->deleteLater();
         info.preStartProcess = nullptr;
+    }
+
+    if (info.restartTimer) {
+        info.restartTimer->stop();
+        info.restartTimer->deleteLater();
+        info.restartTimer = nullptr;
     }
 
     if (info.process) {

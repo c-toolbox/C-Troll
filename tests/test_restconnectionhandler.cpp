@@ -380,6 +380,16 @@ TEST_CASE("REST: Custom programs", "[REST]") {
         CHECK(missing.status == Status::BadRequest);
         CHECK(missing.body == "Missing parameters");
 
+        // A cluster and a node can't be provided at the same time
+        const size_t nCustom = rec.custom.size();
+        const Response both = handler.handleRequest(request(
+            Method::Get,
+            "/program/custom",
+            { { "cluster", "Local" }, { "node", "Local" }, { "executable", "app.exe" } }
+        ));
+        CHECK(both.status == Status::BadRequest);
+        CHECK(rec.custom.size() == nCustom);
+
         const Response unknown = handler.handleRequest(request(
             Method::Get,
             "/program/custom",

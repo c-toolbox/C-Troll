@@ -159,7 +159,7 @@ target_link_libraries(
   UnitTest
   PRIVATE
     common Qt6::Core Qt6::Gui Qt6::HttpServer Qt6::Widgets Qt6::Network Catch2::Catch2
-    httplib::httplib
+    httplib::httplib Ws2_32
 )
 target_compile_definitions(UnitTest PRIVATE
   EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/example"

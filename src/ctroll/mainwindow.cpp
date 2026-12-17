@@ -214,6 +214,14 @@ MainWindow::MainWindow(std::vector<std::string> defaultTags, Configuration confi
         this, &MainWindow::handleTrayStatus
     );
     connect(
+        &_clusterConnectionHandler, &ClusterConnectionHandler::nodeConnected,
+        this, &MainWindow::handleNodeConnected
+    );
+    connect(
+        &_clusterConnectionHandler, &ClusterConnectionHandler::nodeDisconnected,
+        this, &MainWindow::handleNodeDisconnected
+    );
+    connect(
         &_clusterConnectionHandler, &ClusterConnectionHandler::receivedInvalidAuthStatus,
         this, &MainWindow::handleInvalidAuth
     );
@@ -579,6 +587,16 @@ void MainWindow::log(const common::LogEntry& entry) {
     _logWidget.appendMessage(entry);
 }
 
+void MainWindow::processUpdated(Process::ID processId) {
+    _processesWidget->processUpdated(processId);
+    if (_programWidget) {
+        _programWidget->processUpdated(processId);
+    }
+    if (_favoritesWidget) {
+        _favoritesWidget->processUpdated(processId);
+    }
+}
+
 void MainWindow::handleTrayProcess(common::ProcessStatusMessage status) {
     if (status.processId < 0) {
         // This will be the case for custom processes, since we manually assign them
@@ -598,20 +616,94 @@ void MainWindow::handleTrayProcess(common::ProcessStatusMessage status) {
     data::setProcessStatus(process->id, status.status);
 
     // The process was already known to us, which should always be the case
-    _processesWidget->processUpdated(process->id);
-    _programWidget->processUpdated(process->id);
-    if (_favoritesWidget) {
-        _favoritesWidget->processUpdated(process->id);
+    processUpdated(process->id);
+}
+
+void MainWindow::handleNodeConnected(Node::ID nodeId) {
+    // The Tray reports the processes that are still running right after the connection
+    // is established (see `handleTrayStatus`)
+    std::vector<Process::ID>& unconfirmed = _unconfirmedProcesses[nodeId];
+    unconfirmed.clear();
+    for (const Process* process : data::processes()) {
+        using Status = common::ProcessStatusMessage::Status;
+        const bool mightBeRunning =
+            process->status == Status::Unknown ||
+            process->status == Status::Starting ||
+            process->status == Status::Running;
+        if (process->nodeId == nodeId && mightBeRunning) {
+            unconfirmed.push_back(process->id);
+        }
     }
 }
 
-void MainWindow::handleTrayStatus(Node::ID, common::TrayStatusMessage status) {
+void MainWindow::handleNodeDisconnected(Node::ID nodeId) {
+    _unconfirmedProcesses.erase(nodeId);
+
+    // Without a connection, there is no way to know whether the processes are still
+    // running. This is resolved once the connection is established again
+    for (const Process* process : data::processes()) {
+        using Status = common::ProcessStatusMessage::Status;
+        const bool isRunning =
+            process->status == Status::Starting || process->status == Status::Running;
+        if (process->nodeId == nodeId && isRunning) {
+            data::setProcessStatus(process->id, Status::Unknown);
+            processUpdated(process->id);
+        }
+    }
+}
+
+void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage status) {
     // We need to remove all negative process ids as these are custom programs that we
     // don't really care about
     std::erase_if(
         status.processes,
         [](const common::TrayStatusMessage::ProcessInfo& pi) { return pi.processId < 0; }
     );
+
+    // The status lists every process that is running on the Tray, so the processes that
+    // we expected to be running on this node, but that are not listed, have ended while
+    // the node was not connected, for example because the Tray or the computer restarted
+    std::vector<Process::ID> confirmed;
+    if (auto it = _unconfirmedProcesses.find(nodeId);  it != _unconfirmedProcesses.end()) {
+        const std::vector<Process::ID> unconfirmed = std::move(it->second);
+        _unconfirmedProcesses.erase(it);
+
+        for (const Process::ID pid : unconfirmed) {
+            const Process* process = data::findProcess(pid);
+            if (!process) {
+                continue;
+            }
+
+            const bool isRunning = std::ranges::any_of(
+                status.processes,
+                [pid](const common::TrayStatusMessage::ProcessInfo& pi) {
+                    return pi.processId == pid.v;
+                }
+            );
+            using Status = common::ProcessStatusMessage::Status;
+            if (isRunning) {
+                confirmed.push_back(pid);
+                if (process->status == Status::Unknown) {
+                    data::setProcessStatus(pid, Status::Running);
+                }
+            }
+            else {
+                const Node* node = data::findNode(nodeId);
+                const Program* program = data::findProgram(process->programId);
+                Log(
+                    "Status",
+                    std::format(
+                        "Process {} ({}) on node {} is no longer running",
+                        pid.v, program ? program->name : "unknown program",
+                        node ? node->name : "unknown"
+                    ),
+                    node ? node->name : ""
+                );
+                data::setProcessStatus(pid, Status::NormalExit);
+            }
+            processUpdated(pid);
+        }
+    }
 
     // We need to check this *after* we remove the negative process IDs as we will
     // otherwise run into issues if the only running process is a custom one
@@ -637,10 +729,12 @@ void MainWindow::handleTrayStatus(Node::ID, common::TrayStatusMessage status) {
         // have made two connections to the node under two different IP addresses
         const Process* proc = data::findProcess(pid);
         if (proc) {
-            Log(
-                "Status",
-                std::format("Ignoring process with duplicate id {}", pi.processId)
-            );
+            if (std::ranges::find(confirmed, pid) == confirmed.end()) {
+                Log(
+                    "Status",
+                    std::format("Ignoring process with duplicate id {}", pi.processId)
+                );
+            }
             continue;
         }
 
@@ -658,7 +752,9 @@ void MainWindow::handleTrayStatus(Node::ID, common::TrayStatusMessage status) {
         process->status = common::ProcessStatusMessage::Status::Running;
         data::addProcess(std::move(process));
         _processesWidget->processAdded(pid);
-        _programWidget->processUpdated(pid);
+        if (_programWidget) {
+            _programWidget->processUpdated(pid);
+        }
         if (_favoritesWidget) {
             _favoritesWidget->processUpdated(pid);
         }

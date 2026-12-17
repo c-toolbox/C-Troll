@@ -186,10 +186,14 @@ bool ClusterConnectionHandler::isCurrentSocket(Node::ID nodeId,
 void ClusterConnectionHandler::handleSocketStateChange(Node::ID nodeId,
                                                        QAbstractSocket::SocketState state)
 {
-    if (state != QAbstractSocket::SocketState::ConnectedState &&
-        state != QAbstractSocket::SocketState::ClosingState)
-    {
-        // These are the only two states we are interested in
+    // A connection that is closed usually passes through the closing state, but one that
+    // fails, for example because the Tray stopped answering the keep-alive probes, might
+    // go straight to the unconnected state
+    const bool isConnected = state == QAbstractSocket::SocketState::ConnectedState;
+    const bool isDisconnected =
+        state == QAbstractSocket::SocketState::ClosingState ||
+        state == QAbstractSocket::SocketState::UnconnectedState;
+    if (!isConnected && !isDisconnected) {
         return;
     }
 
@@ -202,17 +206,25 @@ void ClusterConnectionHandler::handleSocketStateChange(Node::ID nodeId,
         return;
     }
 
+    if (isDisconnected && !node->isConnected && !node->isConnecting) {
+        // Either the connection was never established, which happens whenever an attempt
+        // to reconnect fails, or the loss of the connection was already handled
+        return;
+    }
+
     Log(
         std::format("Socket State Change [{}:{}]", node->ipAddress, node->port),
         std::string(stateToString(state)),
         node->name
     );
 
-    if (state == QAbstractSocket::SocketState::ConnectedState) {
+    if (isConnected) {
         data::setNodeConnecting(nodeId, true);
+        emit nodeConnected(nodeId);
     }
-    else if (state == QAbstractSocket::SocketState::ClosingState) {
+    else {
         data::setNodeDisconnecting(nodeId);
+        emit nodeDisconnected(nodeId);
     }
 
     std::vector<const Cluster*> clusters = data::findClusterForNode(*node);

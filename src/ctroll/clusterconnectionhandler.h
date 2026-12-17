@@ -67,6 +67,13 @@ public:
 signals:
     void connectedStatusChanged(Cluster::ID clusterId, Node::ID nodeId);
 
+    /// Emitted when the connection to the Tray of the Node is established, before any
+    /// message is received through it
+    void nodeConnected(Node::ID nodeId);
+
+    /// Emitted when the connection to the Tray of the Node was lost
+    void nodeDisconnected(Node::ID nodeId);
+
     void receivedTrayProcess(common::ProcessStatusMessage status);
     void receivedTrayStatus(Node::ID id, common::TrayStatusMessage status);
     void receivedInvalidAuthStatus(Node::ID id, common::InvalidAuthMessage message);

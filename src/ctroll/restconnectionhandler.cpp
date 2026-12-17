@@ -407,6 +407,12 @@ RestConnectionHandler::Response RestConnectionHandler::handleStartCustomProgramM
     if (!(hasCluster || hasNode) || !hasExecutable) {
         return textResponse(Status::BadRequest, "Missing parameters");
     }
+    if (hasCluster && hasNode) {
+        return textResponse(
+            Status::BadRequest,
+            "The 'cluster' and 'node' parameters can't be used together"
+        );
+    }
 
     const std::string exec = params[KeyExecutable];
     const std::string workingDir = params.contains(KeyWorkingDir) ?
@@ -537,9 +543,9 @@ RestConnectionHandler::Response RestConnectionHandler::handleApiInfoMessage() {
         { "url", "/program/stop" },
         { "description", "Stops already registered programs" },
         { "parameters", {
-            { "program", "Name of the program to start" },
-            { "configuration", "Which configuration of the program should be started" },
-            { "cluster", "On which cluster should the program be started" }
+            { "program", "Name of the program to stop" },
+            { "configuration", "Which configuration of the program should be stopped" },
+            { "cluster", "On which cluster should the program be stopped" }
         }}
     });
 
@@ -551,7 +557,7 @@ RestConnectionHandler::Response RestConnectionHandler::handleApiInfoMessage() {
                 {
                     "cluster",
                     "The name of the cluster on which to start the executable, this "
-                    "parameter and the 'nodes' parameter are mutually exclusive and "
+                    "parameter and the 'node' parameter are mutually exclusive and "
                     "cannot be used at the same time"
                 },
                 {

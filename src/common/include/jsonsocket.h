@@ -51,7 +51,9 @@ namespace common {
  * are cached. When a complete JSON object is received, the messageReceived signal is
  * emitted. Similarly, the write method will transmit a JSON object through the socket to
  * the receiver. See MessageFramer for the format of the messages. If the remote side
- * sends a message that exceeds the size limits, the connection is closed.
+ * sends a message that exceeds the size limits, the connection is closed. The connection
+ * is also closed if the remote side stops responding, for example because the computer
+ * lost power, which is detected with TCP keep-alive probes.
  */
 class JsonSocket : public QObject {
 Q_OBJECT
@@ -74,6 +76,10 @@ signals:
 
 private:
     void readToBuffer();
+
+    // Configures the connection so that it is closed within seconds if the remote side
+    // disappears without closing it
+    void enableKeepAlive();
 
     std::unique_ptr<QTcpSocket> _socket;
     MessageFramer _framer;

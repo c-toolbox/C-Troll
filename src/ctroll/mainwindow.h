@@ -46,6 +46,7 @@
 #include <QSystemTrayIcon>
 #include <QTextEdit>
 #include <QTimer>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -74,7 +75,9 @@ public:
 
 private slots:
     void handleTrayProcess(common::ProcessStatusMessage status);
-    void handleTrayStatus(Node::ID, common::TrayStatusMessage status);
+    void handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage status);
+    void handleNodeConnected(Node::ID nodeId);
+    void handleNodeDisconnected(Node::ID nodeId);
     void handleInvalidAuth(Node::ID id, common::InvalidAuthMessage message);
     void handleErrorMessage(Node::ID id, common::ErrorOccurredMessage message);
 
@@ -104,6 +107,9 @@ private:
     void shutdownNode(Node::ID id) const;
 
     void log(const common::LogEntry& entry);
+
+    /// Updates the widgets that show the process with the provided id
+    void processUpdated(Process::ID processId);
 
     /// Loads the data files again and updates the user interface to show the new data.
     /// The processes that were started before remain and are shown in the new widgets
@@ -146,6 +152,13 @@ private:
 
     bool _isClosingApplication = false;
     bool _shouldShowDifferentDataHashMessage = false;
+
+    /// The processes that were not known to have ended when the connection to their Node
+    /// was established. The status message that the Tray sends right after connecting
+    /// confirms which of them are still running; the others ended while the Node was not
+    /// connected. Processes that are started after the connection was established are
+    /// not included, as the Tray only learns about them after it sent its status
+    std::map<Node::ID, std::vector<Process::ID>> _unconfirmedProcesses;
 };
 
 } // namespace ctroll

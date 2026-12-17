@@ -34,6 +34,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <WinSock2.h>
+#include <WS2tcpip.h>
+
 #include "eventloop.h"
 #include "jsonsocket.h"
 #include <QTcpServer>
@@ -88,6 +91,51 @@ TEST_CASE("JsonSocket: Messages are received", "[JsonSocket]") {
     REQUIRE(waitUntil([&]() { return connection.received.size() == 2; }));
     CHECK(connection.received[0]["a"] == 1);
     CHECK(connection.received[1]["a"] == 2);
+}
+
+namespace {
+    // Returns the value of the TCP option of the provided socket
+    DWORD socketOption(const QTcpSocket& socket, int level, int option) {
+        DWORD value = 0;
+        int size = sizeof(value);
+        const int res = getsockopt(
+            static_cast<SOCKET>(socket.socketDescriptor()),
+            level,
+            option,
+            reinterpret_cast<char*>(&value),
+            &size
+        );
+        REQUIRE(res == 0);
+        return value;
+    }
+} // namespace
+
+TEST_CASE("JsonSocket: Keep-alive is enabled", "[JsonSocket]") {
+    QTcpServer server;
+    REQUIRE(server.listen(QHostAddress::LocalHost, 0));
+
+    // An outgoing connection
+    std::unique_ptr<QTcpSocket> outgoing = std::make_unique<QTcpSocket>();
+    const QTcpSocket* outgoingSocket = outgoing.get();
+    common::JsonSocket client(std::move(outgoing));
+    client.connectToHost("127.0.0.1", server.serverPort());
+    REQUIRE(waitUntil([&]() {
+        return client.state() == QTcpSocket::ConnectedState &&
+               server.hasPendingConnections();
+    }));
+
+    // A connection that was accepted by a server
+    std::unique_ptr<QTcpSocket> incoming =
+        std::unique_ptr<QTcpSocket>(server.nextPendingConnection());
+    const QTcpSocket* incomingSocket = incoming.get();
+    common::JsonSocket accepted(std::move(incoming));
+
+    for (const QTcpSocket* socket : { outgoingSocket, incomingSocket }) {
+        CHECK(socketOption(*socket, SOL_SOCKET, SO_KEEPALIVE) != 0);
+        CHECK(socketOption(*socket, IPPROTO_TCP, TCP_KEEPIDLE) == 5);
+        CHECK(socketOption(*socket, IPPROTO_TCP, TCP_KEEPINTVL) == 1);
+        CHECK(socketOption(*socket, IPPROTO_TCP, TCP_KEEPCNT) == 5);
+    }
 }
 
 TEST_CASE("JsonSocket: Oversized message closes the connection", "[JsonSocket]") {

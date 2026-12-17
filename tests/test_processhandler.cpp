@@ -62,6 +62,14 @@ namespace {
     // The time after which the handler kills a process that was asked to exit
     constexpr std::chrono::milliseconds TerminateTimeout = 200ms;
 
+    // Restarts crashed processes quickly, so that the tests don't have to wait long
+    constexpr tray::RestartPolicy FastRestarts = {
+        .initialDelay = 50ms,
+        .maxDelay = 200ms,
+        .maxRestarts = 5,
+        .stableRunTime = 30s
+    };
+
     // Records everything that the ProcessHandler reports
     struct Recorder {
         explicit Recorder(ProcessHandler& handler) {
@@ -232,7 +240,7 @@ TEST_CASE("ProcessHandler: Executable that can't be started", "[ProcessHandler]"
 }
 
 TEST_CASE("ProcessHandler: Crashed process is restarted", "[ProcessHandler]") {
-    ProcessHandler handler = ProcessHandler(TerminateTimeout);
+    ProcessHandler handler = ProcessHandler(TerminateTimeout, FastRestarts);
     Recorder rec = Recorder(handler);
 
     handler.handleSocketMessage(
@@ -247,6 +255,102 @@ TEST_CASE("ProcessHandler: Crashed process is restarted", "[ProcessHandler]") {
     const size_t nStarted = rec.started.size();
     processEventsFor(500ms);
     CHECK(rec.started.size() == nStarted);
+    CHECK(ownedProcesses(handler) == 0);
+}
+
+TEST_CASE("ProcessHandler: Restart of a crashed process is delayed",
+          "[ProcessHandler]")
+{
+    tray::RestartPolicy policy = FastRestarts;
+    policy.initialDelay = 500ms;
+    policy.maxDelay = 500ms;
+    ProcessHandler handler = ProcessHandler(TerminateTimeout, policy);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(
+        startCommand(1, "sleep:100 exit:0xC0000005", "", true),
+        "test"
+    );
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
+    QElapsedTimer timer;
+    timer.start();
+
+    // C-Troll is told right away that the process is starting again
+    CHECK(rec.statuses(1).back() == Status::Starting);
+
+    REQUIRE(waitUntil([&]() { return rec.started.size() == 2; }));
+    CHECK(timer.elapsed() >= 400);
+
+    handler.handleSocketMessage(exitCommand(1), "test");
+    REQUIRE(waitUntil([&]() { return rec.statuses(1).back() == Status::NormalExit; }));
+}
+
+TEST_CASE("ProcessHandler: Process that keeps crashing is no longer restarted",
+          "[ProcessHandler]")
+{
+    tray::RestartPolicy policy = FastRestarts;
+    policy.maxRestarts = 2;
+    ProcessHandler handler = ProcessHandler(TerminateTimeout, policy);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(startCommand(1, "exit:0xC0000005", "", true), "test");
+
+    // The process is started once and then restarted twice
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 3; }));
+    processEventsFor(500ms);
+    CHECK(rec.started == std::vector{ 1, 1, 1 });
+    CHECK(rec.closed.size() == 3);
+    CHECK(rec.statuses(1).back() == Status::CrashExit);
+    CHECK(ownedProcesses(handler) == 0);
+}
+
+TEST_CASE("ProcessHandler: Exit cancels a pending restart", "[ProcessHandler]") {
+    tray::RestartPolicy policy = FastRestarts;
+    policy.initialDelay = 30s;
+    policy.maxDelay = 30s;
+    ProcessHandler handler = ProcessHandler(TerminateTimeout, policy);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(
+        startCommand(1, "sleep:100 exit:0xC0000005", "", true),
+        "test"
+    );
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
+
+    // While the process waits to be restarted, it is reported as running to a new
+    // connection, so that C-Troll doesn't consider it ended
+    rec.messages.clear();
+    handler.newConnection();
+    REQUIRE(rec.messages.size() == 1);
+    const common::TrayStatusMessage status = rec.messages[0];
+    REQUIRE(status.processes.size() == 1);
+    CHECK(status.processes[0].processId == 1);
+
+    handler.handleSocketMessage(exitCommand(1), "test");
+    CHECK(rec.statuses(1).back() == Status::NormalExit);
+    CHECK(rec.closed.size() == 2);
+    CHECK(ownedProcesses(handler) == 0);
+
+    processEventsFor(300ms);
+    CHECK(rec.started == std::vector{ 1 });
+}
+
+TEST_CASE("ProcessHandler: KillAll cancels a pending restart", "[ProcessHandler]") {
+    tray::RestartPolicy policy = FastRestarts;
+    policy.initialDelay = 30s;
+    policy.maxDelay = 30s;
+    ProcessHandler handler = ProcessHandler(TerminateTimeout, policy);
+    Recorder rec = Recorder(handler);
+
+    handler.handleSocketMessage(
+        startCommand(1, "sleep:100 exit:0xC0000005", "", true),
+        "test"
+    );
+    REQUIRE(waitUntil([&]() { return rec.closed.size() == 1; }));
+
+    handler.handleSocketMessage(common::KillAllMessage(), "test");
+    CHECK(rec.statuses(1).back() == Status::NormalExit);
+    CHECK(rec.closed.size() == 2);
     CHECK(ownedProcesses(handler) == 0);
 }
 

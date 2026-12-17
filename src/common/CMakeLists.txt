@@ -121,6 +121,9 @@ target_link_libraries(
     Qt::Network
 )
 
+# Winsock is used to configure the TCP keep-alive of the sockets
+target_link_libraries(common PRIVATE Ws2_32)
+
 # Lua is only used inside the implementation files, so it does not need to be visible to
 # the libraries and applications that use `common`
 target_include_directories(common PRIVATE ${LUA_INCLUDE_DIR})
