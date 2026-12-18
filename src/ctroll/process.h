@@ -40,6 +40,7 @@
 #include "program.h"
 #include "typedid.h"
 #include <optional>
+#include <string>
 
 namespace ctroll {
 
@@ -54,12 +55,26 @@ struct Process {
     Process(ID id, Program::ID programId, Program::Configuration::ID configurationId,
         Cluster::ID clusterId, Node::ID NodeId);
 
+    /// A custom program is started from an executable that the user entered rather than
+    /// from a Program, so it doesn't belong to a Program, configuration, or Cluster
+    struct CustomProgram {
+        std::string executable;
+        std::string arguments;
+    };
+
+    // Creates a custom program. Its id has to be negative, so that it can't collide with
+    // the ids of the processes that are started from a Program
+    Process(ID id, Node::ID nodeId, CustomProgram customProgram);
+
     const ID id;
     const Program::ID programId;
     const Program::Configuration::ID configurationId;
     const Cluster::ID clusterId;
     const Node::ID nodeId;
     common::ProcessStatusMessage::Status status;
+
+    /// Only set for custom programs
+    const std::optional<CustomProgram> customProgram;
 
     static void setNextIdIfHigher(int id);
 

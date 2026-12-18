@@ -598,13 +598,6 @@ void MainWindow::processUpdated(Process::ID processId) {
 }
 
 void MainWindow::handleTrayProcess(common::ProcessStatusMessage status) {
-    if (status.processId < 0) {
-        // This will be the case for custom processes, since we manually assign them
-        // negative process ids.  We don't store any process information for them, so
-        // there is nothing to update here
-        return;
-    }
-
     const Process* process = data::findProcess(Process::ID(status.processId));
     if (!process) {
         // This state might happen if C-Troll was restarted while programs were
@@ -653,12 +646,13 @@ void MainWindow::handleNodeDisconnected(Node::ID nodeId) {
 }
 
 void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage status) {
-    // We need to remove all negative process ids as these are custom programs that we
-    // don't really care about
-    std::erase_if(
-        status.processes,
-        [](const common::TrayStatusMessage::ProcessInfo& pi) { return pi.processId < 0; }
-    );
+    // Custom programs that are still running on the Tray keep their ids, which therefore
+    // can't be used for new custom programs
+    for (const common::TrayStatusMessage::ProcessInfo& pi : status.processes) {
+        if (pi.processId < 0) {
+            _nextCustomCommandId = std::min(_nextCustomCommandId, pi.processId - 1);
+        }
+    }
 
     // The status lists every process that is running on the Tray, so the processes that
     // we expected to be running on this node, but that are not listed, have ended while
@@ -690,12 +684,18 @@ void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage sta
             else {
                 const Node* node = data::findNode(nodeId);
                 const Program* program = data::findProgram(process->programId);
+                std::string name = "unknown program";
+                if (process->customProgram.has_value()) {
+                    name = process->customProgram->executable;
+                }
+                else if (program) {
+                    name = program->name;
+                }
                 Log(
                     "Status",
                     std::format(
                         "Process {} ({}) on node {} is no longer running",
-                        pid.v, program ? program->name : "unknown program",
-                        node ? node->name : "unknown"
+                        pid.v, name, node ? node->name : "unknown"
                     ),
                     node ? node->name : ""
                 );
@@ -705,8 +705,6 @@ void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage sta
         }
     }
 
-    // We need to check this *after* we remove the negative process IDs as we will
-    // otherwise run into issues if the only running process is a custom one
     if (status.processes.empty()) {
         // Nothing to do here
         return;
@@ -738,17 +736,32 @@ void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage sta
             continue;
         }
 
-        if (pi.dataHash != data::dataHash()) {
-            _shouldShowDifferentDataHashMessage = true;
+        std::unique_ptr<Process> process;
+        if (pi.processId < 0) {
+            // A custom program doesn't refer to the data files. The node is taken from
+            // the connection, as older versions of C-Troll didn't send it to the Tray
+            process = std::make_unique<Process>(
+                pid,
+                nodeId,
+                Process::CustomProgram {
+                    .executable = pi.executable,
+                    .arguments = pi.commandlineParameters
+                }
+            );
         }
+        else {
+            if (pi.dataHash != data::dataHash()) {
+                _shouldShowDifferentDataHashMessage = true;
+            }
 
-        std::unique_ptr<Process> process = std::make_unique<Process>(
-            pid,
-            Program::ID(pi.programId),
-            Program::Configuration::ID(pi.configurationId),
-            Cluster::ID(pi.clusterId),
-            Node::ID(pi.nodeId)
-        );
+            process = std::make_unique<Process>(
+                pid,
+                Program::ID(pi.programId),
+                Program::Configuration::ID(pi.configurationId),
+                Cluster::ID(pi.clusterId),
+                Node::ID(pi.nodeId)
+            );
+        }
         process->status = common::ProcessStatusMessage::Status::Running;
         data::addProcess(std::move(process));
         _processesWidget->processAdded(pid);
@@ -839,22 +852,33 @@ void MainWindow::startProgram(Cluster::ID clusterId, Program::ID programId,
 void MainWindow::startCustomProgram(Node::ID nodeId, std::string executable,
                                     std::string workingDir, std::string arguments)
 {
-    int CustomCommandId = -1;
-
     const Node* n = data::findNode(nodeId);
     assert(n);
 
+    const Process::ID id = Process::ID(_nextCustomCommandId);
+    _nextCustomCommandId--;
+
     common::StartCommandMessage command;
-    command.id = CustomCommandId;
+    command.id = id.v;
     command.executable = std::move(executable);
     command.workingDirectory = std::move(workingDir);
     command.commandlineParameters = std::move(arguments);
+    command.nodeId = nodeId.v;
 
-    nlohmann::json j = command;
-    _clusterConnectionHandler.sendMessage(*n, j);
+    // The process is stored like any other, so that it shows up in the list of processes
+    // and can be stopped from there
+    auto process = std::make_unique<Process>(
+        id,
+        nodeId,
+        Process::CustomProgram {
+            .executable = command.executable,
+            .arguments = command.commandlineParameters
+        }
+    );
+    data::addProcess(std::move(process));
 
-    // Decrease the ID for the next custom program
-    --CustomCommandId;
+    _clusterConnectionHandler.sendMessage(*n, command);
+    _processesWidget->processAdded(id);
 }
 
 void MainWindow::stopProgram(Cluster::ID clusterId, Program::ID programId,

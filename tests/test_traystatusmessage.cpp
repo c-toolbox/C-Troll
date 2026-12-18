@@ -95,3 +95,37 @@ TEST_CASE("(TrayStatusMessage) processes", "[TrayStatusMessage]") {
     to_json(j2, msgDeserialize);
     CHECK(j1 == j2);
 }
+
+TEST_CASE("(TrayStatusMessage) executable", "[TrayStatusMessage]") {
+    common::TrayStatusMessage msg;
+    msg.processes.push_back({ -1, -1, -1, -1, 5, 0, "cmd", "/k echo" });
+
+
+    nlohmann::json j1;
+    to_json(j1, msg);
+
+    common::TrayStatusMessage msgDeserialize;
+    from_json(j1, msgDeserialize);
+    CHECK(msg == msgDeserialize);
+    REQUIRE(msgDeserialize.processes.size() == 1);
+    CHECK(msgDeserialize.processes[0].executable == "cmd");
+    CHECK(msgDeserialize.processes[0].commandlineParameters == "/k echo");
+}
+
+TEST_CASE("(TrayStatusMessage) without executable", "[TrayStatusMessage]") {
+    // Older Trays don't send the executable and the commandline parameters
+    common::TrayStatusMessage msg;
+    msg.processes.push_back({ 1, 2, 3, 4, 5, 6, "app", "--flag" });
+
+    nlohmann::json j;
+    to_json(j, msg);
+    j["processes"][0].erase("executable");
+    j["processes"][0].erase("commandlineParameters");
+
+    common::TrayStatusMessage msgDeserialize;
+    from_json(j, msgDeserialize);
+    REQUIRE(msgDeserialize.processes.size() == 1);
+    CHECK(msgDeserialize.processes[0].processId == 1);
+    CHECK(msgDeserialize.processes[0].executable.empty());
+    CHECK(msgDeserialize.processes[0].commandlineParameters.empty());
+}

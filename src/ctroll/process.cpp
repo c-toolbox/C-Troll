@@ -160,6 +160,18 @@ Process::Process(ID id_, Program::ID programId_,
     , status(common::ProcessStatusMessage::Status::Unknown)
 {}
 
+Process::Process(ID id_, Node::ID nodeId_, CustomProgram customProgram_)
+    : id(id_)
+    , programId(-1)
+    , configurationId(-1)
+    , clusterId(-1)
+    , nodeId(nodeId_)
+    , status(common::ProcessStatusMessage::Status::Unknown)
+    , customProgram(std::move(customProgram_))
+{
+    assert(id.v < 0);
+}
+
 void Process::setNextIdIfHigher(int id) {
     nextId = std::max(nextId, id);
 }

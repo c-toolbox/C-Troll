@@ -159,6 +159,13 @@ private:
     /// connected. Processes that are started after the connection was established are
     /// not included, as the Tray only learns about them after it sent its status
     std::map<Node::ID, std::vector<Process::ID>> _unconfirmedProcesses;
+
+    /// The id of the next custom program. Custom programs have negative ids so that they
+    /// can't collide with regular processes. Each one needs its own id, as the Tray
+    /// ignores a request to start a process whose id it already knows. The ids reported
+    /// by the Trays are skipped, as they might still run custom programs that were
+    /// started before C-Troll was restarted
+    int _nextCustomCommandId = -1;
 };
 
 } // namespace ctroll

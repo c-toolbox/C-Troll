@@ -43,6 +43,8 @@ namespace {
     constexpr std::string_view KeyClusterId = "clusterId";
     constexpr std::string_view KeyNodeId = "nodeId";
     constexpr std::string_view KeyDataHash = "datahash";
+    constexpr std::string_view KeyExecutable = "executable";
+    constexpr std::string_view KeyCommandlineParameters = "commandlineParameters";
 } // namespace
 
 namespace common {
@@ -58,6 +60,8 @@ static void to_json(nlohmann::json& j, const TrayStatusMessage::ProcessInfo& p) 
     j[KeyClusterId] = p.clusterId;
     j[KeyNodeId] = p.nodeId;
     j[KeyDataHash] = p.dataHash;
+    j[KeyExecutable] = p.executable;
+    j[KeyCommandlineParameters] = p.commandlineParameters;
 }
 
 static void from_json(const nlohmann::json & j, TrayStatusMessage::ProcessInfo& p) {
@@ -67,6 +71,14 @@ static void from_json(const nlohmann::json & j, TrayStatusMessage::ProcessInfo& 
     j.at(KeyClusterId).get_to(p.clusterId);
     j.at(KeyNodeId).get_to(p.nodeId);
     j.at(KeyDataHash).get_to(p.dataHash);
+
+    // Older Trays don't send these values
+    if (j.contains(KeyExecutable)) {
+        j.at(KeyExecutable).get_to(p.executable);
+    }
+    if (j.contains(KeyCommandlineParameters)) {
+        j.at(KeyCommandlineParameters).get_to(p.commandlineParameters);
+    }
 }
 
 void to_json(nlohmann::json& j, const TrayStatusMessage& m) {

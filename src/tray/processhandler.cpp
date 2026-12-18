@@ -125,7 +125,10 @@ void ProcessHandler::newConnection() {
             .configurationId = p.configurationId,
             .clusterId = p.clusterId,
             .nodeId = p.nodeId,
-            .dataHash = p.dataHash
+            .dataHash = p.dataHash,
+            .executable = p.executable,
+            .commandlineParameters =
+                p.startMessage.get<common::StartCommandMessage>().commandlineParameters
         };
         msg.processes.push_back(std::move(pi));
     }

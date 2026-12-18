@@ -95,11 +95,24 @@ ProcessWidget::ProcessWidget(Process::ID processId,
     auto nameOf = [](const auto* object, int id) {
         return object ? object->name : std::format("<unknown {}>", id);
     };
-    const std::string programName = nameOf(program, process->programId.v);
-    const std::string configurationName =
-        nameOf(configuration, process->configurationId.v);
-    const std::string clusterName = nameOf(cluster, process->clusterId.v);
     const std::string nodeName = nameOf(node, process->nodeId.v);
+    std::string programName;
+    std::string configurationName;
+    std::string clusterName;
+    if (process->customProgram.has_value()) {
+        // A custom program doesn't have a configuration or cluster, so the arguments are
+        // shown in place of the configuration. Older Trays don't report the executable
+        // of a custom program that was started before C-Troll was restarted
+        const Process::CustomProgram& custom = *process->customProgram;
+        programName = custom.executable.empty() ? "<custom>" : custom.executable;
+        configurationName = custom.arguments;
+        clusterName = "<custom>";
+    }
+    else {
+        programName = nameOf(program, process->programId.v);
+        configurationName = nameOf(configuration, process->configurationId.v);
+        clusterName = nameOf(cluster, process->clusterId.v);
+    }
 
     _programInfo = new QLabel(QString::fromStdString(programName));
     _configurationInfo = new QLabel(QString::fromStdString(configurationName));
@@ -127,11 +140,19 @@ ProcessWidget::ProcessWidget(Process::ID processId,
         _killProcess->setObjectName("kill");
         connect(
             _killProcess, &QPushButton::clicked,
-            [this, programName, configurationName, clusterName]() {
-                std::string text = std::format(
-                    "Are you sure you want to kill '{}/{}' running on cluster '{}'?",
-                    programName, configurationName, clusterName
-                );
+            [this, programName, configurationName, clusterName, nodeName,
+             isCustom = process->customProgram.has_value()]()
+            {
+                std::string text =
+                    isCustom ?
+                    std::format(
+                        "Are you sure you want to kill '{}' running on node '{}'?",
+                        programName, nodeName
+                    ) :
+                    std::format(
+                        "Are you sure you want to kill '{}/{}' running on cluster '{}'?",
+                        programName, configurationName, clusterName
+                    );
 
                 QMessageBox box;
                 box.setText("Kill process");

@@ -38,6 +38,7 @@
 #include "message.h"
 
 #include <nlohmann/json.hpp>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -58,6 +59,11 @@ struct TrayStatusMessage : public Message {
         int clusterId;
         int nodeId;
         std::size_t dataHash;
+
+        // The executable and its arguments, so that custom programs, which don't refer to
+        // a Program, can still be shown. They are empty if the Tray didn't send them
+        std::string executable;
+        std::string commandlineParameters;
     };
 
     std::vector<ProcessInfo> processes;
