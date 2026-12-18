@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Notepad",
+  "description": "Opens one of the files that come with every Windows installation in Notepad. The file is picked from the list next to the start buttons",
+  "executable": "C:/Windows/System32/notepad.exe",
+  "workingDirectory": "C:/Windows/System32/drivers/etc",
+  "commandlineParameters": "\"<file>\"",
+  "tags": [ "test" ],
+  "templates": {
+    "file": {
+      "displayName": "File to open",
+      "path": "C:/Windows/System32/drivers/etc",
+      "default": "hosts",
+      "useRelative": true,
+      "useExtension": true
+    }
+  },
+  "configurations": [
+    { "name": "Default" }
+  ],
+  "clusters": [
+    { "name": "Local" }
+  ],
+  "favorites": [
+    { "cluster": "Local", "configuration": "Default", "name": "Notepad: services", "templates": { "file": "services" } }
+  ]
+}

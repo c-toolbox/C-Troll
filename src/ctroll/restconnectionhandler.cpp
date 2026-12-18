@@ -48,6 +48,7 @@
 #include <cassert>
 #include <cctype>
 #include <format>
+#include <ranges>
 #include <stdexcept>
 #include <string_view>
 
@@ -211,6 +212,22 @@ namespace {
         return { c, p, conf };
     }
 
+    // Template values are passed as `template.<name>=<value>`. As the names of templates
+    // can't contain a `.`, they can't collide with any of the other parameters
+    constexpr std::string_view TemplatePrefix = "template.";
+
+    Program::TemplateValues extractTemplateValues(
+                                         const std::map<std::string, std::string>& params)
+    {
+        Program::TemplateValues res;
+        for (const auto& [key, value] : params) {
+            if (key.starts_with(TemplatePrefix)) {
+                res[key.substr(TemplatePrefix.size())] = value;
+            }
+        }
+        return res;
+    }
+
     // Returns the response for an invalid program info, or nothing if it is valid
     std::optional<Response> validate(const ProgramInfo& pi) {
         if (!pi.cluster) {
@@ -324,7 +341,18 @@ RestConnectionHandler::Response RestConnectionHandler::handleRequest(
             if (std::optional<Response> error = validate(pi);  error.has_value()) {
                 return *error;
             }
-            return handleStartProgramMessage(*pi.cluster, *pi.program, *pi.configuration);
+            Program::TemplateValues values = extractTemplateValues(params);
+            for (const std::string& name : values | std::views::keys) {
+                if (!pi.program->templates.contains(name)) {
+                    return textResponse(
+                        Status::BadRequest,
+                        std::format("Template '{}' not found", name)
+                    );
+                }
+            }
+            return handleStartProgramMessage(
+                *pi.cluster, *pi.program, *pi.configuration, std::move(values)
+            );
         }
         case Endpoint::StopProgram:
         {
@@ -364,15 +392,19 @@ std::vector<std::pair<QHostAddress, quint16>> RestConnectionHandler::listeners()
 RestConnectionHandler::Response RestConnectionHandler::handleStartProgramMessage(
                                                     const Cluster& cluster,
                                                     const Program& program,
-                                              const Program::Configuration& configuration)
+                                              const Program::Configuration& configuration,
+                                                          Program::TemplateValues values)
 {
     std::string message = std::format(
         "Received command to start {} ({}) on {}",
         program.name, configuration.name, cluster.name
     );
+    for (const auto& [name, value] : values) {
+        message += std::format(" with {} = '{}'", name, value);
+    }
     Log(message);
 
-    emit startProgram(cluster.id, program.id, configuration.id);
+    emit startProgram(cluster.id, program.id, configuration.id, std::move(values));
     return textResponse(Status::Ok, message);
 }
 
@@ -476,6 +508,16 @@ RestConnectionHandler::Response RestConnectionHandler::handleProgramInfoMessage(
             const Cluster* c = data::findCluster(cluster.name);
             p["clusters"].push_back(c->name);
         }
+        if (!program->templates.empty()) {
+            p["templates"] = nlohmann::json::object();
+            for (const auto& [name, t] : program->templates) {
+                p["templates"][name] = {
+                    { "displayName", templateDisplayName(*program, name) },
+                    { "default", t.defaultValue },
+                    { "options", templateOptions(t) }
+                };
+            }
+        }
         result.push_back(p);
     }
 
@@ -535,7 +577,12 @@ RestConnectionHandler::Response RestConnectionHandler::handleApiInfoMessage() {
         { "parameters", {
             { "program", "Name of the program to start" },
             { "configuration", "Which configuration of the program should be started" },
-            { "cluster", "On which cluster should the program be started" }
+            { "cluster", "On which cluster should the program be started" },
+            {
+                "template.<name>",
+                "Optional. The value for the program's template <name>. Templates "
+                "without a value use their default value"
+            }
         }}
     });
 

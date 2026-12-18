@@ -35,6 +35,7 @@
 #ifndef __CTROLL__PROGRAMWIDGET_H__
 #define __CTROLL__PROGRAMWIDGET_H__
 
+#include <QComboBox>
 #include <QPushButton>
 #include <QGroupBox>
 #include <QWidget>
@@ -138,6 +139,46 @@ public:
  /////////////////////////////////////////////////////////////////////////////////////////
 
 
+/// A combo box that offers the values of a single template. The files are listed again
+/// whenever the list is opened, so that new files show up without reloading the data
+class TemplateComboBox : public QComboBox {
+Q_OBJECT
+public:
+    explicit TemplateComboBox(Program::Template t);
+
+    /// Returns the currently selected value
+    std::string value() const;
+
+    void showPopup() override;
+
+private:
+    /// Lists the files again and keeps the current selection if it still exists
+    void updateOptions();
+
+    const Program::Template _template;
+};
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
+/// Shows a combo box for each of the templates of a Program
+class TemplatesWidget : public QWidget {
+Q_OBJECT
+public:
+    explicit TemplatesWidget(const std::map<std::string, Program::Template>& templates);
+
+    /// Returns the selected values, keyed by the name of the template
+    Program::TemplateValues values() const;
+
+private:
+    std::map<std::string, TemplateComboBox*> _boxes;
+};
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
 class ProgramWidget : public QGroupBox {
 Q_OBJECT
 public:
@@ -147,7 +188,8 @@ public:
     void processUpdated(Process::ID processId);
 
 signals:
-    void startProgram(Cluster::ID clusterId, Program::Configuration::ID configurationId);
+    void startProgram(Cluster::ID clusterId, Program::Configuration::ID configurationId,
+        Program::TemplateValues values);
     void stopProgram(Cluster::ID clusterId, Program::Configuration::ID configurationId);
 
     void restartProcess(Process::ID processId);
@@ -159,6 +201,8 @@ protected:
 private:
     std::map<Cluster::ID, ClusterWidget*> _widgets;
     QPushButton* _gotoFolder = nullptr;
+    /// Only exists if the Program has templates
+    TemplatesWidget* _templates = nullptr;
 };
 
 
@@ -266,7 +310,7 @@ private slots:
 
 signals:
     void startProgram(Cluster::ID clusterId, Program::ID programId,
-        Program::Configuration::ID configurationId);
+        Program::Configuration::ID configurationId, Program::TemplateValues values);
     void stopProgram(Cluster::ID clusterId, Program::ID programId,
         Program::Configuration::ID configurationId);
     void startCustomProgram(Node::ID nodeId, std::string executable,

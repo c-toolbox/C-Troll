@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "OpenSpace",
+  "description": "Starts OpenSpace with a profile that can be picked from the list of profiles",
+  "executable": "C:/OpenSpace/bin/RelWithDebInfo/OpenSpace.exe",
+  "commandlineParameters": "--profile \"<profile>\"",
+  "tags": [ "test" ],
+  "templates": {
+    "profile": {
+      "displayName": "Profile",
+      "path": "A:/openspace/OpenSpace/data/profiles",
+      "default": "default",
+      "useRelative": true,
+      "useExtension": false,
+      "filter": "*.profile"
+    }
+  },
+  "configurations": [
+    { "name": "Default" },
+    { "name": "Windowed", "parameters": "--config \"SGCTConfig=sgct.config.single{1280,720}\"" }
+  ],
+  "clusters": [
+    { "name": "Local" }
+  ],
+  "favorites": [
+    { "cluster": "Local", "configuration": "Default", "name": "OpenSpace: Mars", "templates": { "profile": "mars" } }
+  ]
+}

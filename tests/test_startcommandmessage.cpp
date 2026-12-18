@@ -265,6 +265,39 @@ TEST_CASE("StartCommand.dataHash", "[StartCommand]") {
     CHECK(j1 == j2);
 }
 
+TEST_CASE("StartCommand.templateValues", "[StartCommand]") {
+    common::StartCommandMessage msg;
+    msg.templateValues = { { "profile", "mars" }, { "scene", "a b" } };
+
+
+    nlohmann::json j1;
+    to_json(j1, msg);
+
+    common::StartCommandMessage msgDeserialize;
+    from_json(j1, msgDeserialize);
+    CHECK(msg == msgDeserialize);
+    CHECK(msgDeserialize.templateValues.size() == 2);
+    CHECK(msgDeserialize.templateValues.at("profile") == "mars");
+    CHECK(msgDeserialize.templateValues.at("scene") == "a b");
+
+    nlohmann::json j2;
+    to_json(j2, msgDeserialize);
+    CHECK(j1 == j2);
+}
+
+TEST_CASE("StartCommand.templateValues optional", "[StartCommand]") {
+    // Messages without template values don't contain the key, so that they are the same
+    // as the messages of earlier versions
+    common::StartCommandMessage msg;
+    nlohmann::json j;
+    to_json(j, msg);
+    CHECK_FALSE(j.contains("templateValues"));
+
+    common::StartCommandMessage msgDeserialize;
+    from_json(j, msgDeserialize);
+    CHECK(msgDeserialize.templateValues.empty());
+}
+
 TEST_CASE("StartCommand full", "[StartCommand]") {
     common::StartCommandMessage msg;
     msg.id = 13;

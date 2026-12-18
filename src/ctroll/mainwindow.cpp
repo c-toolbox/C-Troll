@@ -482,10 +482,6 @@ void MainWindow::createDataWidgets(
             this, &MainWindow::startProgram
         );
         connect(
-            _favoritesWidget, &programs::FavoritesWidget::stopProgram,
-            this, &MainWindow::stopProgram
-        );
-        connect(
             _favoritesWidget, &programs::FavoritesWidget::restartProcess,
             this, &MainWindow::startProcess
         );
@@ -759,7 +755,8 @@ void MainWindow::handleTrayStatus(Node::ID nodeId, common::TrayStatusMessage sta
                 Program::ID(pi.programId),
                 Program::Configuration::ID(pi.configurationId),
                 Cluster::ID(pi.clusterId),
-                Node::ID(pi.nodeId)
+                Node::ID(pi.nodeId),
+                pi.templateValues
             );
         }
         process->status = common::ProcessStatusMessage::Status::Running;
@@ -812,7 +809,8 @@ void MainWindow::handleErrorMessage(Node::ID id, common::ErrorOccurredMessage me
 }
 
 void MainWindow::startProgram(Cluster::ID clusterId, Program::ID programId,
-                              Program::Configuration::ID configId)
+                              Program::Configuration::ID configId,
+                              Program::TemplateValues values)
 {
     // We don't want to make sure that the program isn't already running as it might be
     // perfectly valid to start the program multiple times
@@ -832,9 +830,15 @@ void MainWindow::startProgram(Cluster::ID clusterId, Program::ID programId,
         proc.waitForFinished(-1);
     }
 
+    // We store the values of all templates, not only the ones that were chosen, so that a
+    // restarted process keeps using the same values even if the defaults change
+    values = templateValues(*p, values);
+
     for (const std::string& nodeName : cluster->nodes) {
         const Node* node = data::findNode(nodeName);
-        auto proc = std::make_unique<Process>(programId, configId, clusterId, node->id);
+        auto proc = std::make_unique<Process>(
+            programId, configId, clusterId, node->id, values
+        );
         Process::ID id = proc->id;
         data::addProcess(std::move(proc));
 

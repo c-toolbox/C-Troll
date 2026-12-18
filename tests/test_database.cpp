@@ -317,6 +317,110 @@ TEST_CASE("Database: Data hash after reloading", "[Database]") {
     CHECK_FALSE(data::dataHash() == hash);
 }
 
+TEST_CASE("Database: Templates in the start command", "[Database]") {
+    const std::string node = uniqueName("Node");
+    const std::string cluster = uniqueName("Cluster");
+    const std::string program = uniqueName("Program");
+
+    DataDirectory dir;
+    dir.writeNode(node, 1000);
+    dir.writeCluster(cluster, node);
+    dir.write(
+        std::format("applications/{}.json", program),
+        std::format(
+            R"({{
+                "name": "{}",
+                "executable": "program.exe",
+                "commandlineParameters": "-p <profile> -u <unknown>",
+                "clusters": [ {{ "name": "{}", "parameters": "-s \"<scene>\"" }} ],
+                "configurations": [ {{ "name": "Default" }} ],
+                "templates": {{
+                    "profile": {{ "path": "C:/profiles", "default": "default" }},
+                    "scene": {{ "path": "C:/scenes", "default": "earth" }}
+                }}
+            }})",
+            program, cluster
+        )
+    );
+    REQUIRE(dir.load());
+    const Program* p = data::findProgram(program);
+    REQUIRE(p);
+
+    auto command = [&](Program::TemplateValues values) {
+        const ctroll::Process process = ctroll::Process(
+            p->id,
+            configurationId(*p, "Default"),
+            data::findCluster(cluster)->id,
+            data::findNode(node)->id,
+            std::move(values)
+        );
+        std::optional<common::StartCommandMessage> res =
+            ctroll::startProcessCommand(process);
+        REQUIRE(res.has_value());
+        return *res;
+    };
+
+    SECTION("Defaults") {
+        const common::StartCommandMessage c = command({});
+        // The configuration's parameters are empty, hence the two spaces
+        CHECK(c.commandlineParameters == "-p default -u <unknown>  -s \"earth\"");
+        CHECK(
+            c.templateValues ==
+            Program::TemplateValues{ { "profile", "default" }, { "scene", "earth" } }
+        );
+    }
+
+    SECTION("Chosen values") {
+        const common::StartCommandMessage c = command({
+            { "profile", "missions/mars" },
+            { "removed", "dropped" }
+        });
+        CHECK(c.commandlineParameters == "-p missions/mars -u <unknown>  -s \"earth\"");
+        CHECK(
+            c.templateValues == Program::TemplateValues{
+                { "profile", "missions/mars" },
+                { "scene", "earth" }
+            }
+        );
+    }
+}
+
+TEST_CASE("Database: Favorites refer to existing templates", "[Database]") {
+    const std::string node = uniqueName("Node");
+    const std::string cluster = uniqueName("Cluster");
+    const std::string program = uniqueName("Program");
+
+    DataDirectory dir;
+    dir.writeNode(node, 1000);
+    dir.writeCluster(cluster, node);
+    auto writeProgram = [&](std::string_view favoriteTemplate) {
+        dir.write(
+            std::format("applications/{}.json", program),
+            std::format(
+                R"({{
+                    "name": "{}",
+                    "executable": "program.exe",
+                    "clusters": [ {{ "name": "{}" }} ],
+                    "configurations": [ {{ "name": "Default" }} ],
+                    "templates": {{ "profile": {{ "path": "C:/profiles" }} }},
+                    "favorites": [ {{
+                        "cluster": "{}",
+                        "configuration": "Default",
+                        "templates": {{ "{}": "mars" }}
+                    }} ]
+                }})",
+                program, cluster, cluster, favoriteTemplate
+            )
+        );
+    };
+
+    writeProgram("profile");
+    REQUIRE(dir.load());
+
+    writeProgram("does_not_exist");
+    CHECK_THROWS_AS(dir.reload(), std::runtime_error);
+}
+
 TEST_CASE("Database: Removed objects disappear when reloading", "[Database]") {
     const std::string node = uniqueName("Node");
     const std::string cluster = uniqueName("Cluster");

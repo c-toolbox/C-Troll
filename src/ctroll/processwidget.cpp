@@ -116,6 +116,25 @@ ProcessWidget::ProcessWidget(Process::ID processId,
 
     _programInfo = new QLabel(QString::fromStdString(programName));
     _configurationInfo = new QLabel(QString::fromStdString(configurationName));
+    if (!process->templateValues.empty()) {
+        // Processes of the same configuration can differ in the values of the templates,
+        // so we show them alongside the configuration
+        std::string values;
+        std::string tooltip;
+        for (const auto& [name, value] : process->templateValues) {
+            values += std::format("{}{}", values.empty() ? "" : ", ", value);
+            // The program might no longer exist, in which case we only know the name
+            const std::string displayName =
+                program ? templateDisplayName(*program, name) : name;
+            tooltip += std::format(
+                "{}{}: {}", tooltip.empty() ? "" : "\n", displayName, value
+            );
+        }
+        _configurationInfo->setText(
+            QString::fromStdString(std::format("{} ({})", configurationName, values))
+        );
+        _configurationInfo->setToolTip(QString::fromStdString(tooltip));
+    }
     _clusterInfo = new QLabel(QString::fromStdString(clusterName));
     _nodeInfo = new QLabel(QString::fromStdString(nodeName));
     _processIdInfo = new QLabel(QString::number(process->id.v));

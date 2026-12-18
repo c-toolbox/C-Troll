@@ -48,6 +48,7 @@ namespace {
     constexpr std::string_view KeyClusterId = "clusterId";
     constexpr std::string_view KeyNodeId = "nodeId";
     constexpr std::string_view KeyDataHash = "datahash";
+    constexpr std::string_view KeyTemplateValues = "templateValues";
 } // namespace
 
 namespace common {
@@ -79,6 +80,9 @@ void to_json(nlohmann::json& j, const StartCommandMessage& m) {
     j[KeyClusterId] = m.clusterId;
     j[KeyNodeId] = m.nodeId;
     j[KeyDataHash] = m.dataHash;
+    if (!m.templateValues.empty()) {
+        j[KeyTemplateValues] = m.templateValues;
+    }
 }
 
 void from_json(const nlohmann::json& j, StartCommandMessage& m) {
@@ -109,6 +113,9 @@ void from_json(const nlohmann::json& j, StartCommandMessage& m) {
     j.at(KeyClusterId).get_to(m.clusterId);
     j.at(KeyNodeId).get_to(m.nodeId);
     j.at(KeyDataHash).get_to(m.dataHash);
+    if (auto it = j.find(KeyTemplateValues);  it != j.end()) {
+        it->get_to(m.templateValues);
+    }
 }
 
 } // namespace common

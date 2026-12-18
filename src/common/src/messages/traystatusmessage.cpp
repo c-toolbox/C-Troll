@@ -45,6 +45,7 @@ namespace {
     constexpr std::string_view KeyDataHash = "datahash";
     constexpr std::string_view KeyExecutable = "executable";
     constexpr std::string_view KeyCommandlineParameters = "commandlineParameters";
+    constexpr std::string_view KeyTemplateValues = "templateValues";
 } // namespace
 
 namespace common {
@@ -62,6 +63,9 @@ static void to_json(nlohmann::json& j, const TrayStatusMessage::ProcessInfo& p) 
     j[KeyDataHash] = p.dataHash;
     j[KeyExecutable] = p.executable;
     j[KeyCommandlineParameters] = p.commandlineParameters;
+    if (!p.templateValues.empty()) {
+        j[KeyTemplateValues] = p.templateValues;
+    }
 }
 
 static void from_json(const nlohmann::json & j, TrayStatusMessage::ProcessInfo& p) {
@@ -78,6 +82,9 @@ static void from_json(const nlohmann::json & j, TrayStatusMessage::ProcessInfo& 
     }
     if (j.contains(KeyCommandlineParameters)) {
         j.at(KeyCommandlineParameters).get_to(p.commandlineParameters);
+    }
+    if (j.contains(KeyTemplateValues)) {
+        j.at(KeyTemplateValues).get_to(p.templateValues);
     }
 }
 

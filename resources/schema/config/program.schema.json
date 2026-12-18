@@ -148,11 +148,66 @@
             "type": "string",
             "title": "Name",
             "description": "The user-facing name that is shown on the button on the Favorites tab. If this value is not provided or it is the empty string, the name of the program is used instead"
+          },
+          "templates": {
+            "type": "object",
+            "title": "Template Values",
+            "description": "The values for the templates of this program with which this favorite starts the program, keyed by the name of the template. Templates that are not listed here use their default value",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [ "cluster", "configuration" ]
       },
       "uniqueItems": true
+    },
+    "templates": {
+      "type": "object",
+      "title": "Templates",
+      "description": "A list of templates, keyed by their name, that can be used as placeholders in any of the commandline parameters of this program. A placeholder is written as the name of the template in angle brackets, for example <profile>. When the program is started, the placeholder is replaced with one of the files in the template's directory that the user selected. The value is inserted as-is, so if it can contain spaces, the placeholder should be surrounded by quotation marks, for example \"<profile>\"",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "title": "Template",
+        "description": "A single template whose values are the files in a directory",
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "The directory on the C-Troll computer whose files are offered as the values of this template. If the absolute paths are used as values, the nodes have to have the same files at the same location",
+            "minLength": 1
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Display Name",
+            "description": "The name that is shown in C-Troll for this template. If this value is not provided or it is the empty string, the name of the template, which is used in the placeholder, is shown instead"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default",
+            "description": "The value that is selected unless a different one is picked. It has to be in the same form as the values that are offered, which depends on the useRelative and useExtension settings"
+          },
+          "useRelative": {
+            "type": "boolean",
+            "title": "Use Relative Path",
+            "description": "If this value is true, the values are the paths of the files relative to the path and the files in subdirectories are offered as well. If it is false, the values are the absolute paths and only the files directly in the path are offered. Defaults to true"
+          },
+          "useExtension": {
+            "type": "boolean",
+            "title": "Use Extension",
+            "description": "If this value is false, the file extension is removed from the values. Defaults to true"
+          },
+          "filter": {
+            "type": "string",
+            "title": "Filter",
+            "description": "An optional wildcard pattern, for example *.profile, that the file names have to match to be offered. The * matches any number of characters and ? matches a single character. If this value is not provided or it is the empty string, all files are offered"
+          }
+        },
+        "required": [ "path" ]
+      }
     },
     "delay": {
       "type": "integer",

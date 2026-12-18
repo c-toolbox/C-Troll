@@ -41,11 +41,15 @@
 #include <nlohmann/json-schema.hpp>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 struct Program {
+    /// The values of templates, keyed by the name of the template
+    using TemplateValues = std::map<std::string, std::string>;
+
     struct Configuration {
         using ID = TypedId<struct ConfigurationTag>;
 
@@ -96,6 +100,42 @@ struct Program {
         /// The user-facing name that is shown on the button on the Favorites tab. If
         /// this is empty, the name of the Program is used instead
         std::string name;
+
+        /// The values for the Program's templates with which this favorite starts the
+        /// Program, keyed by the name of the template. Templates that are not listed
+        /// here use their default value
+        TemplateValues templateValues;
+    };
+
+    /// A template describes a placeholder `<name>` that can be used in any of the
+    /// commandline parameters. The user picks one of the files in a directory as the
+    /// value that replaces the placeholder when the Program is started
+    struct Template {
+        bool operator==(const Template& rhs) const noexcept = default;
+
+        /// The directory whose files are offered as the values for this template
+        std::string path;
+
+        /// The user-facing name that is shown in C-Troll. If this is empty, the name of
+        /// the template, which is used in the placeholder, is shown instead
+        std::string displayName;
+
+        /// The value that is selected unless the user picks a different one. It has to
+        /// be in the same form as the values that are offered, so it is affected by
+        /// `useRelative` and `useExtension`
+        std::string defaultValue;
+
+        /// If this is `true`, the values are the paths of the files relative to `path`
+        /// and the files in all subdirectories are offered as well. Otherwise, the values
+        /// are absolute paths and only the files directly in `path` are offered
+        bool useRelative = true;
+
+        /// If this is `false`, the file extension is removed from the values
+        bool useExtension = true;
+
+        /// An optional wildcard pattern, such as `*.profile`, that the names of the files
+        /// have to match to be offered. If this is empty, all files are offered
+        std::string filter;
     };
 
     using ID = TypedId<struct ProgramTag>;
@@ -138,7 +178,51 @@ struct Program {
     std::vector<NodeParameters> nodes;
     /// Optional list of cluster+configuration combinations shown on the Favorites tab
     std::vector<Favorite> favorites;
+    /// Optional templates that can be used in the commandline parameters, keyed by the
+    /// name that is used in the placeholder
+    std::map<std::string, Template> templates;
 };
+
+/**
+ * Returns whether \p name can be used as the name of a template, which means that it
+ * consists only of letters, digits, and underscores, and doesn't start with a digit.
+ */
+bool isValidTemplateName(std::string_view name);
+
+/**
+ * Returns the values that can be chosen for the template \p t, which are derived from the
+ * files in the template's directory. The values are sorted and use `/` as the separator.
+ * If the directory does not exist, an empty list is returned.
+ */
+std::vector<std::string> templateOptions(const Program::Template& t);
+
+/**
+ * Returns the user-facing name of the template \p name of the program \p p, which is
+ * the template's display name if it has one and \p name otherwise.
+ */
+std::string templateDisplayName(const Program& p, const std::string& name);
+
+/**
+ * Returns the values for all of the templates of the program \p p. The value for a
+ * template is taken from \p chosen if it contains the template and is the template's
+ * default value otherwise. Entries in \p chosen for which \p p doesn't have a template
+ * are ignored.
+ */
+Program::TemplateValues templateValues(const Program& p,
+    const Program::TemplateValues& chosen = {});
+
+/**
+ * Replaces each placeholder `<name>` in \p parameters, for which \p values contains the
+ * key `name`, with the corresponding value. Everything else is left untouched.
+ */
+std::string resolveTemplates(std::string_view parameters,
+    const Program::TemplateValues& values);
+
+/**
+ * Returns the names of all placeholders `<name>` in \p parameters, in the order in which
+ * they occur. A name occurs once for each of its placeholders.
+ */
+std::vector<std::string> templatePlaceholders(std::string_view parameters);
 
 /**
  * Returns whether \p file has the extension of a file that describes Programs, which are

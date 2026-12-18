@@ -95,24 +95,37 @@ FavoritesWidget::FavoritesWidget() {
             );
             button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
             button->setMinimumSize(ButtonWidth, ButtonHeight);
-            button->setToolTip(QString::fromStdString(std::format(
+            Program::TemplateValues values =
+                templateValues(*program, favorite.templateValues);
+            std::string tooltip = std::format(
                 "{} ({} | {})", program->name, cluster->name, configuration->name
-            )));
+            );
+            for (const auto& [name, value] : values) {
+                tooltip += std::format(
+                    "\n{}: {}", templateDisplayName(*program, name), value
+                );
+            }
+            button->setToolTip(QString::fromStdString(tooltip));
 
             connect(
                 button, &ProgramButton::startProgram,
-                [this, programId = program->id, clusterId = cluster->id]
+                [this, programId = program->id, clusterId = cluster->id, values]
                 (Program::Configuration::ID configurationId)
                 {
-                    emit startProgram(clusterId, programId, configurationId);
+                    emit startProgram(clusterId, programId, configurationId, values);
                 }
             );
+            // Favorites can differ only in the values of their templates, so we only stop
+            // the processes that this favorite started rather than all processes of the
+            // configuration on the cluster
             connect(
                 button, &ProgramButton::stopProgram,
-                [this, programId = program->id, clusterId = cluster->id]
-                (Program::Configuration::ID configurationId)
-                {
-                    emit stopProgram(clusterId, programId, configurationId);
+                [this, idx]() {
+                    for (const Process* process : data::processes()) {
+                        if (isMatch(_buttons[idx], *process)) {
+                            emit stopProcess(process->id);
+                        }
+                    }
                 }
             );
             connect(
@@ -129,6 +142,7 @@ FavoritesWidget::FavoritesWidget() {
                 .programId = program->id,
                 .clusterId = cluster->id,
                 .configurationId = configuration->id,
+                .templateValues = std::move(values),
                 .button = button
             });
             idx++;
@@ -147,14 +161,24 @@ void FavoritesWidget::processUpdated(Process::ID processId) {
     assert(process);
 
     for (const ButtonInfo& info : _buttons) {
-        const bool isMatch =
-            info.programId == process->programId &&
-            info.clusterId == process->clusterId &&
-            info.configurationId == process->configurationId;
-        if (isMatch) {
+        if (isMatch(info, *process)) {
             info.button->processUpdated(processId);
         }
     }
+}
+
+bool FavoritesWidget::isMatch(const ButtonInfo& info, const Process& process) {
+    if (info.programId != process.programId || info.clusterId != process.clusterId ||
+        info.configurationId != process.configurationId)
+    {
+        return false;
+    }
+
+    // Favorites can differ only in the values of the templates, so a process belongs to a
+    // favorite only if it was started with the same values
+    const Program* program = data::findProgram(process.programId);
+    return program &&
+        templateValues(*program, process.templateValues) == info.templateValues;
 }
 
 void FavoritesWidget::connectedStatusChanged(Cluster::ID cluster, Node::ID) {

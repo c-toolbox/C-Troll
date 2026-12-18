@@ -94,7 +94,7 @@ protected:
 
 private:
     void startProgram(Cluster::ID clusterId, Program::ID programId,
-        Program::Configuration::ID configurationId);
+        Program::Configuration::ID configurationId, Program::TemplateValues values);
     void startCustomProgram(Node::ID nodeId, std::string executable,
         std::string workingDir, std::string arguments);
     void stopProgram(Cluster::ID clusterId, Program::ID programId,

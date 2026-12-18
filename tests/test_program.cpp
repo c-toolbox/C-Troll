@@ -388,6 +388,101 @@ TEST_CASE("Program.nodes", "[Program]") {
     CHECK(j1 == j2);
 }
 
+TEST_CASE("Program.templates", "[Program]") {
+    Program msg;
+    msg.templates["profile"] = {
+        .path = "C:/profiles",
+        .displayName = "Profile",
+        .defaultValue = "default",
+        .useRelative = false,
+        .useExtension = false,
+        .filter = "*.profile"
+    };
+    msg.templates["scene"] = { .path = "C:/scenes" };
+
+
+    nlohmann::json j1;
+    to_json(j1, msg);
+
+    // Values that are the same as the defaults are not written
+    CHECK(j1["templates"]["scene"] == nlohmann::json({ { "path", "C:/scenes" } }));
+
+    Program msgDeserialize;
+    from_json(j1, msgDeserialize);
+    CHECK(msg == msgDeserialize);
+    REQUIRE(msgDeserialize.templates.size() == 2);
+    const Program::Template& profile = msgDeserialize.templates.at("profile");
+    CHECK(profile.path == "C:/profiles");
+    CHECK(profile.displayName == "Profile");
+    CHECK(profile.defaultValue == "default");
+    CHECK(profile.useRelative == false);
+    CHECK(profile.useExtension == false);
+    CHECK(profile.filter == "*.profile");
+    const Program::Template& scene = msgDeserialize.templates.at("scene");
+    CHECK(scene.path == "C:/scenes");
+    CHECK(scene.displayName.empty());
+    CHECK(scene.defaultValue.empty());
+    CHECK(scene.useRelative == true);
+    CHECK(scene.useExtension == true);
+    CHECK(scene.filter.empty());
+
+    nlohmann::json j2;
+    to_json(j2, msgDeserialize);
+    CHECK(j1 == j2);
+}
+
+TEST_CASE("Program.templates not written if empty", "[Program]") {
+    nlohmann::json j;
+    to_json(j, Program());
+    CHECK_FALSE(j.contains("templates"));
+}
+
+TEST_CASE("Program.templates invalid name", "[Program]") {
+    using namespace nlohmann;
+
+    const json conf = R"({
+  "name": "name",
+  "executable": "exe",
+  "clusters": [ { "name": "Cluster" } ],
+  "templates": { "profile-path": { "path": "C:/profiles" } }
+})"_json;
+
+    Program program;
+    CHECK_THROWS_AS(::from_json(conf, program), std::runtime_error);
+}
+
+TEST_CASE("Program.favorites.templates", "[Program]") {
+    Program msg;
+    msg.favorites.push_back({
+        .cluster = "cluster1",
+        .configuration = "configuration1",
+        .templateValues = { { "profile", "mars" }, { "scene", "earth" } }
+    });
+    msg.favorites.push_back({
+        .cluster = "cluster2",
+        .configuration = "configuration2"
+    });
+
+
+    nlohmann::json j1;
+    to_json(j1, msg);
+    CHECK_FALSE(j1["favorites"][1].contains("templates"));
+
+    Program msgDeserialize;
+    from_json(j1, msgDeserialize);
+    CHECK(msg == msgDeserialize);
+    REQUIRE(msgDeserialize.favorites.size() == 2);
+    CHECK(
+        msgDeserialize.favorites[0].templateValues ==
+        Program::TemplateValues{ { "profile", "mars" }, { "scene", "earth" } }
+    );
+    CHECK(msgDeserialize.favorites[1].templateValues.empty());
+
+    nlohmann::json j2;
+    to_json(j2, msgDeserialize);
+    CHECK(j1 == j2);
+}
+
 TEST_CASE("Program full", "[Program]") {
     Program msg;
     msg.clusters.emplace_back("foo", "abc");

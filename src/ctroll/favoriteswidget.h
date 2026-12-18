@@ -61,18 +61,24 @@ public slots:
 
 signals:
     void startProgram(Cluster::ID clusterId, Program::ID programId,
-        Program::Configuration::ID configurationId);
-    void stopProgram(Cluster::ID clusterId, Program::ID programId,
-        Program::Configuration::ID configurationId);
+        Program::Configuration::ID configurationId, Program::TemplateValues values);
 
     void restartProcess(Process::ID processId);
     void stopProcess(Process::ID processId);
 
 private:
+    struct ButtonInfo;
+
+    /// Returns whether \p process was started by the favorite described by \p info
+    static bool isMatch(const ButtonInfo& info, const Process& process);
+
     struct ButtonInfo {
         Program::ID programId;
         Cluster::ID clusterId;
         Program::Configuration::ID configurationId;
+        /// The values of all of the Program's templates with which this favorite starts
+        /// the Program
+        Program::TemplateValues templateValues;
         ProgramButton* button = nullptr;
     };
 

@@ -77,13 +77,27 @@ public:
         QLineEdit* arguments = nullptr;
     };
 
+    struct TemplateWidget : QWidget {
+        TemplateWidget();
+
+        QLineEdit* name = nullptr;
+        QLineEdit* displayName = nullptr;
+        QLineEdit* path = nullptr;
+        QLineEdit* defaultValue = nullptr;
+        QLineEdit* filter = nullptr;
+        QCheckBox* useRelative = nullptr;
+        QCheckBox* useExtension = nullptr;
+    };
+
     struct FavoriteWidget : QWidget {
         FavoriteWidget(const std::string& cluster, const std::string& configuration,
-            const std::string& name);
+            const std::string& name, const std::string& templateValues);
 
         QLabel* cluster = nullptr;
         QLabel* configuration = nullptr;
         QLineEdit* name = nullptr;
+        /// The values in the form `name=value; name=value`
+        QLineEdit* templateValues = nullptr;
     };
 
     ProgramDialog(QWidget* parent, std::string programPath, std::string clusterPath,
@@ -99,6 +113,7 @@ private:
     std::string selectCluster();
     std::string selectNode();
     std::optional<std::pair<std::string, std::string>> selectFavorite();
+    TemplateWidget* addTemplate();
 
     const std::string _programPath;
     const std::string _clusterPath;
@@ -123,6 +138,7 @@ private:
     DynamicList* _configurations = nullptr;
     DynamicList* _clusters = nullptr;
     DynamicList* _nodes = nullptr;
+    DynamicList* _templates = nullptr;
     DynamicList* _favorites = nullptr;
 
     QPushButton* _saveButton = nullptr;

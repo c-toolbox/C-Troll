@@ -38,6 +38,7 @@
 #include "message.h"
 
 #include <nlohmann/json.hpp>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,11 @@ struct TrayStatusMessage : public Message {
         // a Program, can still be shown. They are empty if the Tray didn't send them
         std::string executable;
         std::string commandlineParameters;
+
+        // The values of the Program's templates with which the process was started, so
+        // that it can be restarted with the same values. Empty if the Tray didn't send
+        // them
+        std::map<std::string, std::string> templateValues;
     };
 
     std::vector<ProcessInfo> processes;

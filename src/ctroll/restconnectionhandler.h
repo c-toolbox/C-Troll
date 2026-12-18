@@ -126,7 +126,7 @@ public:
 
 signals:
     void startProgram(Cluster::ID clusterId, Program::ID programId,
-        Program::Configuration::ID configurationId);
+        Program::Configuration::ID configurationId, Program::TemplateValues values);
     void stopProgram(Cluster::ID clusterId, Program::ID programId,
         Program::Configuration::ID configurationId);
     void startCustomProgram(Node::ID nodeId, std::string executable,
@@ -134,7 +134,7 @@ signals:
 
 private:
     Response handleStartProgramMessage(const Cluster& cluster, const Program& program,
-        const Program::Configuration& configuration);
+        const Program::Configuration& configuration, Program::TemplateValues values);
     Response handleStopProgramMessage(const Cluster& cluster, const Program& program,
         const Program::Configuration& configuration);
     Response handleStartCustomProgramMessage(

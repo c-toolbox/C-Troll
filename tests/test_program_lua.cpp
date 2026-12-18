@@ -366,6 +366,98 @@ TEST_CASE("Lua Program: Identical to JSON", "[Lua][Program]") {
     CHECK(fromLua[0].favorites[0].configuration == "Fancy");
 }
 
+TEST_CASE("Lua Program: Templates identical to JSON", "[Lua][Program]") {
+    constexpr std::string_view Json = R"(
+{
+  "name": "OpenSpace",
+  "executable": "OpenSpace.exe",
+  "commandlineParameters": "--profile <profile>",
+  "clusters": [ { "name": "Local" } ],
+  "templates": {
+    "profile": {
+      "path": "C:/profiles",
+      "displayName": "Profile",
+      "default": "default",
+      "useRelative": true,
+      "useExtension": false,
+      "filter": "*.profile"
+    }
+  },
+  "favorites": [
+    { "cluster": "Local", "configuration": "Default", "templates": { "profile": "mars" } }
+  ]
+}
+)";
+    constexpr std::string_view Lua = R"(
+return {
+  name = "OpenSpace",
+  executable = "OpenSpace.exe",
+  commandlineParameters = "--profile <profile>",
+  clusters = { { name = "Local" } },
+  templates = {
+    profile = {
+      path = "C:/profiles",
+      displayName = "Profile",
+      default = "default",
+      useRelative = true,
+      useExtension = false,
+      filter = "*.profile"
+    }
+  },
+  favorites = {
+    { cluster = "Local", configuration = "Default", templates = { profile = "mars" } }
+  }
+}
+)";
+
+    TemporaryDirectory dir;
+    const fs::path json = dir.write("openspace.json", Json);
+    const fs::path lua = dir.write("openspace.lua", Lua);
+
+    const std::vector<Program> fromJson = loadProgramsFromFile(json, programValidator());
+    const std::vector<Program> fromLua = loadProgramsFromFile(lua, programValidator());
+    REQUIRE(fromJson.size() == 1);
+    REQUIRE(fromLua.size() == 1);
+    CHECK(fromJson[0] == fromLua[0]);
+
+    // Make sure that the comparison above is not trivially true
+    REQUIRE(fromLua[0].templates.contains("profile"));
+    CHECK(fromLua[0].templates.at("profile").filter == "*.profile");
+    CHECK(fromLua[0].templates.at("profile").displayName == "Profile");
+    CHECK(fromLua[0].templates.at("profile").useExtension == false);
+    REQUIRE(fromLua[0].favorites.size() == 1);
+    CHECK(fromLua[0].favorites[0].templateValues.at("profile") == "mars");
+}
+
+TEST_CASE("Program: Templates are validated by the schema", "[Program]") {
+    TemporaryDirectory dir;
+    auto load = [&dir](std::string_view templates) {
+        const fs::path file = dir.write(
+            "program.json",
+            std::format(
+                R"({{
+                    "name": "Program",
+                    "executable": "program.exe",
+                    "clusters": [ {{ "name": "Local" }} ],
+                    "templates": {}
+                }})",
+                templates
+            )
+        );
+        return loadProgramsFromFile(file, programValidator());
+    };
+
+    CHECK_NOTHROW(load(R"({ "profile": { "path": "C:/profiles" } })"));
+    CHECK_THROWS(load(R"({ "profile": { "default": "x" } })"));
+    CHECK_THROWS(load(R"({ "profile": { "path": "" } })"));
+    CHECK_THROWS(load(R"({ "profile-path": { "path": "C:/profiles" } })"));
+    CHECK_THROWS(load(R"({ "2profile": { "path": "C:/profiles" } })"));
+    CHECK_THROWS(load(R"({ "profile": { "path": "C:/x", "useRelative": "yes" } })"));
+    CHECK_THROWS(load(R"({ "profile": "C:/profiles" })"));
+    CHECK_NOTHROW(load(R"({ "profile": { "path": "C:/x", "displayName": "Profile" } })"));
+    CHECK_THROWS(load(R"({ "profile": { "path": "C:/x", "displayName": 1 } })"));
+}
+
 TEST_CASE("Lua Program: List of programs", "[Lua][Program]") {
     TemporaryDirectory dir;
     const fs::path lua = dir.write("list.lua", R"(

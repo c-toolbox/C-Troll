@@ -38,6 +38,8 @@
 #include "message.h"
 
 #include <nlohmann/json.hpp>
+#include <map>
+#include <string>
 #include <string_view>
 
 namespace common {
@@ -72,6 +74,9 @@ struct StartCommandMessage : public Message {
     int clusterId = -1;
     int nodeId = -1;
     std::size_t dataHash = 0;
+    /// The values of the Program's templates with which the commandline parameters were
+    /// created, keyed by the name of the template
+    std::map<std::string, std::string> templateValues;
 };
 
 void to_json(nlohmann::json& j, const StartCommandMessage& m);

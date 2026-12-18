@@ -42,6 +42,7 @@
 #include <assert.h>
 #include <format>
 #include <iterator>
+#include <ranges>
 #include <stdexcept>
 #include <string_view>
 
@@ -62,6 +63,7 @@ namespace {
     constexpr std::string_view KeyPreStartNode = "prestartnode";
     constexpr std::string_view KeyConfigurations = "configurations";
     constexpr std::string_view KeyFavorites = "favorites";
+    constexpr std::string_view KeyTemplates = "templates";
 
     constexpr std::string_view KeyConfigurationName = "name";
     constexpr std::string_view KeyConfigurationParameters = "parameters";
@@ -76,6 +78,14 @@ namespace {
     constexpr std::string_view KeyFavoriteCluster = "cluster";
     constexpr std::string_view KeyFavoriteConfiguration = "configuration";
     constexpr std::string_view KeyFavoriteName = "name";
+    constexpr std::string_view KeyFavoriteTemplates = "templates";
+
+    constexpr std::string_view KeyTemplatePath = "path";
+    constexpr std::string_view KeyTemplateDisplayName = "displayName";
+    constexpr std::string_view KeyTemplateDefault = "default";
+    constexpr std::string_view KeyTemplateUseRelative = "useRelative";
+    constexpr std::string_view KeyTemplateUseExtension = "useExtension";
+    constexpr std::string_view KeyTemplateFilter = "filter";
 } // namespace
 
 void from_json(const nlohmann::json& j, Program::Configuration& p) {
@@ -130,6 +140,9 @@ void from_json(const nlohmann::json& j, Program::Favorite& f) {
     if (auto it = j.find(KeyFavoriteName);  it != j.end()) {
         it->get_to(f.name);
     }
+    if (auto it = j.find(KeyFavoriteTemplates);  it != j.end()) {
+        it->get_to(f.templateValues);
+    }
 }
 
 void to_json(nlohmann::json& j, const Program::Favorite& f) {
@@ -137,6 +150,47 @@ void to_json(nlohmann::json& j, const Program::Favorite& f) {
     j[KeyFavoriteConfiguration] = f.configuration;
     if (f.name != Program::Favorite().name) {
         j[KeyFavoriteName] = f.name;
+    }
+    if (f.templateValues != Program::Favorite().templateValues) {
+        j[KeyFavoriteTemplates] = f.templateValues;
+    }
+}
+
+void from_json(const nlohmann::json& j, Program::Template& t) {
+    j.at(KeyTemplatePath).get_to(t.path);
+    if (auto it = j.find(KeyTemplateDisplayName);  it != j.end()) {
+        it->get_to(t.displayName);
+    }
+    if (auto it = j.find(KeyTemplateDefault);  it != j.end()) {
+        it->get_to(t.defaultValue);
+    }
+    if (auto it = j.find(KeyTemplateUseRelative);  it != j.end()) {
+        it->get_to(t.useRelative);
+    }
+    if (auto it = j.find(KeyTemplateUseExtension);  it != j.end()) {
+        it->get_to(t.useExtension);
+    }
+    if (auto it = j.find(KeyTemplateFilter);  it != j.end()) {
+        it->get_to(t.filter);
+    }
+}
+
+void to_json(nlohmann::json& j, const Program::Template& t) {
+    j[KeyTemplatePath] = t.path;
+    if (t.displayName != Program::Template().displayName) {
+        j[KeyTemplateDisplayName] = t.displayName;
+    }
+    if (t.defaultValue != Program::Template().defaultValue) {
+        j[KeyTemplateDefault] = t.defaultValue;
+    }
+    if (t.useRelative != Program::Template().useRelative) {
+        j[KeyTemplateUseRelative] = t.useRelative;
+    }
+    if (t.useExtension != Program::Template().useExtension) {
+        j[KeyTemplateUseExtension] = t.useExtension;
+    }
+    if (t.filter != Program::Template().filter) {
+        j[KeyTemplateFilter] = t.filter;
     }
 }
 
@@ -190,6 +244,18 @@ void from_json(const nlohmann::json& j, Program& p) {
 
     if (auto it = j.find(KeyFavorites);  it != j.end()) {
         it->get_to(p.favorites);
+    }
+
+    if (auto it = j.find(KeyTemplates);  it != j.end()) {
+        it->get_to(p.templates);
+        for (const std::string& name : p.templates | std::views::keys) {
+            if (!isValidTemplateName(name)) {
+                throw std::runtime_error(std::format(
+                    "Invalid template name '{}'. Names may only contain letters, digits, "
+                    "and underscores, and must not start with a digit", name
+                ));
+            }
+        }
     }
 
     // For backwards-compatibility with v1, we still support the option to provide the
@@ -251,6 +317,212 @@ void to_json(nlohmann::json& j, const Program& p) {
     if (p.favorites != Program().favorites) {
         j[KeyFavorites] = p.favorites;
     }
+    if (p.templates != Program().templates) {
+        j[KeyTemplates] = p.templates;
+    }
+}
+
+namespace {
+    bool isTemplateNameStart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    }
+
+    bool isTemplateNameCharacter(char c) {
+        return isTemplateNameStart(c) || (c >= '0' && c <= '9');
+    }
+
+    // If a placeholder `<name>` starts at position \p pos of \p text, the name is
+    // returned. The position has to point at the opening `<`
+    std::optional<std::string_view> placeholderAt(std::string_view text, size_t pos) {
+        assert(text[pos] == '<');
+        const size_t end = text.find('>', pos + 1);
+        if (end == std::string_view::npos) {
+            return std::nullopt;
+        }
+        std::string_view name = text.substr(pos + 1, end - pos - 1);
+        if (!isValidTemplateName(name)) {
+            return std::nullopt;
+        }
+        return name;
+    }
+
+    // Returns whether \p text matches the wildcard \p pattern, in which `*` matches any
+    // number of characters and `?` matches a single character. The comparison ignores
+    // the case of letters as file names are case-insensitive on Windows
+    bool matchesWildcard(std::string_view text, std::string_view pattern) {
+        auto lower = [](char c) {
+            return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        };
+
+        size_t t = 0;
+        size_t p = 0;
+        // The position of the last `*` in the pattern and the position in the text at
+        // which it started matching, so that we can backtrack to it
+        size_t star = std::string_view::npos;
+        size_t starText = 0;
+        while (t < text.size()) {
+            if (p < pattern.size() &&
+                (pattern[p] == '?' || lower(pattern[p]) == lower(text[t])))
+            {
+                t++;
+                p++;
+            }
+            else if (p < pattern.size() && pattern[p] == '*') {
+                star = p;
+                starText = t;
+                p++;
+            }
+            else if (star != std::string_view::npos) {
+                // Let the last `*` match one more character and try again
+                p = star + 1;
+                starText++;
+                t = starText;
+            }
+            else {
+                return false;
+            }
+        }
+        while (p < pattern.size() && pattern[p] == '*') {
+            p++;
+        }
+        return p == pattern.size();
+    }
+} // namespace
+
+bool isValidTemplateName(std::string_view name) {
+    return !name.empty() && isTemplateNameStart(name.front()) &&
+        std::ranges::all_of(name, isTemplateNameCharacter);
+}
+
+std::vector<std::string> templateOptions(const Program::Template& t) {
+    namespace fs = std::filesystem;
+
+    // The values are passed on as UTF-8, but on Windows `path::string()` would use the
+    // local code page instead, so we convert explicitly in both directions
+    auto toUtf8 = [](const fs::path& path) {
+        const std::u8string s = path.generic_u8string();
+        return std::string(s.begin(), s.end());
+    };
+    const fs::path root = fs::path(std::u8string(t.path.begin(), t.path.end()));
+
+    std::vector<std::string> res;
+
+    auto addFile = [&](const fs::directory_entry& entry) {
+        std::error_code ec;
+        if (!entry.is_regular_file(ec)) {
+            return;
+        }
+        const std::string filename = toUtf8(entry.path().filename());
+        if (!t.filter.empty() && !matchesWildcard(filename, t.filter)) {
+            return;
+        }
+
+        fs::path value =
+            t.useRelative ? entry.path().lexically_relative(root) : entry.path();
+        if (!t.useExtension) {
+            value.replace_extension();
+        }
+        res.push_back(toUtf8(value));
+    };
+
+    try {
+        std::error_code ec;
+        if (!fs::is_directory(root, ec)) {
+            return {};
+        }
+
+        constexpr fs::directory_options Options =
+            fs::directory_options::skip_permission_denied;
+        if (t.useRelative) {
+            fs::recursive_directory_iterator files(root, Options);
+            std::ranges::for_each(files, addFile);
+        }
+        else {
+            std::ranges::for_each(fs::directory_iterator(root, Options), addFile);
+        }
+    }
+    catch (const std::exception& e) {
+        // The directory might have changed while we were iterating through it, or a file
+        // name can't be represented. Either way, we offer the files that we found so far
+        ::Log(
+            "Warning",
+            std::format("Error listing the files in '{}': {}", t.path, e.what())
+        );
+    }
+
+    // Removing the extensions might have caused duplicates
+    std::ranges::sort(res);
+    const auto [first, last] = std::ranges::unique(res);
+    res.erase(first, last);
+    return res;
+}
+
+std::string templateDisplayName(const Program& p, const std::string& name) {
+    const auto it = p.templates.find(name);
+    if (it == p.templates.end() || it->second.displayName.empty()) {
+        return name;
+    }
+    return it->second.displayName;
+}
+
+Program::TemplateValues templateValues(const Program& p,
+                                       const Program::TemplateValues& chosen)
+{
+    Program::TemplateValues res;
+    for (const auto& [name, t] : p.templates) {
+        const auto it = chosen.find(name);
+        res[name] = (it != chosen.end()) ? it->second : t.defaultValue;
+    }
+    return res;
+}
+
+std::string resolveTemplates(std::string_view parameters,
+                             const Program::TemplateValues& values)
+{
+    std::string res;
+    res.reserve(parameters.size());
+
+    size_t pos = 0;
+    while (pos < parameters.size()) {
+        const size_t open = parameters.find('<', pos);
+        if (open == std::string_view::npos) {
+            break;
+        }
+        res.append(parameters.substr(pos, open - pos));
+
+        const std::optional<std::string_view> name = placeholderAt(parameters, open);
+        const auto it = name.has_value() ? values.find(std::string(*name)) : values.end();
+        if (it != values.end()) {
+            res.append(it->second);
+            // Skip past the `<`, the name, and the `>`
+            pos = open + name->size() + 2;
+        }
+        else {
+            // Not a placeholder that we know about, so we keep the `<` and continue
+            // searching after it
+            res.push_back('<');
+            pos = open + 1;
+        }
+    }
+    if (pos < parameters.size()) {
+        res.append(parameters.substr(pos));
+    }
+    return res;
+}
+
+std::vector<std::string> templatePlaceholders(std::string_view parameters) {
+    std::vector<std::string> res;
+    size_t pos = parameters.find('<');
+    while (pos != std::string_view::npos) {
+        if (std::optional<std::string_view> name = placeholderAt(parameters, pos)) {
+            res.emplace_back(*name);
+            pos = parameters.find('<', pos + name->size() + 2);
+        }
+        else {
+            pos = parameters.find('<', pos + 1);
+        }
+    }
+    return res;
 }
 
 namespace {

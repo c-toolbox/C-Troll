@@ -41,6 +41,8 @@
 #include <format>
 #include <map>
 #include <random>
+#include <set>
+#include <string_view>
 
 namespace {
     std::vector<std::unique_ptr<Cluster>> gClusters;
@@ -474,6 +476,46 @@ namespace {
                         program.name, favorite.configuration
                     ));
                 }
+
+                for (const auto& [name, value] : favorite.templateValues) {
+                    if (!program.templates.contains(name)) {
+                        throw std::runtime_error(std::format(
+                            "Favorite of program '{}' refers to template '{}' which is "
+                            "not one of the templates of that program",
+                            program.name, name
+                        ));
+                    }
+                }
+            }
+
+            // Placeholders that don't refer to a template are passed on unchanged, which
+            // is most likely a typo in the name of the template
+            std::vector<std::string_view> parameters = { program.commandlineParameters };
+            for (const Program::Configuration& conf : program.configurations) {
+                parameters.push_back(conf.parameters);
+            }
+            for (const Program::Cluster& cluster : program.clusters) {
+                parameters.push_back(cluster.parameters);
+            }
+            for (const Program::NodeParameters& node : program.nodes) {
+                parameters.push_back(node.parameters);
+            }
+            std::set<std::string> unknown;
+            for (std::string_view params : parameters) {
+                for (std::string& name : templatePlaceholders(params)) {
+                    if (!program.templates.contains(name)) {
+                        unknown.insert(std::move(name));
+                    }
+                }
+            }
+            for (const std::string& name : unknown) {
+                ::Log(
+                    "Warning",
+                    std::format(
+                        "Program '{}' uses the placeholder <{}> but has no template with "
+                        "that name, so it is passed on unchanged", program.name, name
+                    )
+                );
             }
         }
 
@@ -539,6 +581,15 @@ namespace {
             for (const Program::NodeParameters& node : program->nodes) {
                 addHash(std::hash<std::string>()(node.name));
                 addHash(std::hash<std::string>()(node.parameters));
+            }
+            for (const auto& [name, t] : program->templates) {
+                addHash(std::hash<std::string>()(name));
+                addHash(std::hash<std::string>()(t.path));
+                addHash(std::hash<std::string>()(t.displayName));
+                addHash(std::hash<std::string>()(t.defaultValue));
+                addHash(std::hash<bool>()(t.useRelative));
+                addHash(std::hash<bool>()(t.useExtension));
+                addHash(std::hash<std::string>()(t.filter));
             }
         }
 

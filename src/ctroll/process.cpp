@@ -113,6 +113,11 @@ std::optional<common::StartCommandMessage> startProcessCommand(const Process& pr
         }
     }
 
+    // Values for templates that no longer exist are dropped, as they can't be used
+    Program::TemplateValues values = templateValues(prg, process.templateValues);
+    t.commandlineParameters = resolveTemplates(t.commandlineParameters, values);
+    t.templateValues = std::move(values);
+
     t.preStart = prg.preStartNode;
     t.programId = process.programId.v;
     t.configurationId = process.configurationId.v;
@@ -140,24 +145,27 @@ common::ExitCommandMessage exitProcessCommand(const Process& process) {
 
 
 Process::Process(Program::ID programId_, Program::Configuration::ID configurationId_,
-                 Cluster::ID clusterId_, Node::ID nodeId_)
+                 Cluster::ID clusterId_, Node::ID nodeId_,
+                 Program::TemplateValues templateValues_)
     : id(nextId++)
     , programId(programId_)
     , configurationId(configurationId_)
     , clusterId(clusterId_)
     , nodeId(nodeId_)
     , status(common::ProcessStatusMessage::Status::Unknown)
+    , templateValues(std::move(templateValues_))
 {}
 
 Process::Process(ID id_, Program::ID programId_,
                  Program::Configuration::ID configurationId_, Cluster::ID clusterId_,
-                 Node::ID nodeId_)
+                 Node::ID nodeId_, Program::TemplateValues templateValues_)
     : id(id_)
     , programId(programId_)
     , configurationId(configurationId_)
     , clusterId(clusterId_)
     , nodeId(nodeId_)
     , status(common::ProcessStatusMessage::Status::Unknown)
+    , templateValues(std::move(templateValues_))
 {}
 
 Process::Process(ID id_, Node::ID nodeId_, CustomProgram customProgram_)

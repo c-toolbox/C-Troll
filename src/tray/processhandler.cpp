@@ -119,6 +119,8 @@ void ProcessHandler::newConnection() {
     common::TrayStatusMessage msg;
     for (const std::pair<const int, ProcessInfo>& it : _processes) {
         const ProcessInfo& p = it.second;
+        const common::StartCommandMessage start =
+            p.startMessage.get<common::StartCommandMessage>();
         common::TrayStatusMessage::ProcessInfo pi = {
             .processId = p.processId,
             .programId = p.programId,
@@ -127,8 +129,8 @@ void ProcessHandler::newConnection() {
             .nodeId = p.nodeId,
             .dataHash = p.dataHash,
             .executable = p.executable,
-            .commandlineParameters =
-                p.startMessage.get<common::StartCommandMessage>().commandlineParameters
+            .commandlineParameters = start.commandlineParameters,
+            .templateValues = start.templateValues
         };
         msg.processes.push_back(std::move(pi));
     }

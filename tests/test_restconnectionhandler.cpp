@@ -92,6 +92,7 @@ namespace {
             Cluster::ID cluster;
             Program::ID program;
             Program::Configuration::ID configuration;
+            Program::TemplateValues templateValues;
         };
 
         struct CustomCommand {
@@ -104,8 +105,10 @@ namespace {
         explicit Recorder(RestConnectionHandler& handler) {
             QObject::connect(
                 &handler, &RestConnectionHandler::startProgram,
-                [this](Cluster::ID c, Program::ID p, Program::Configuration::ID conf) {
-                    started.push_back({ c, p, conf });
+                [this](Cluster::ID c, Program::ID p, Program::Configuration::ID conf,
+                       Program::TemplateValues values)
+                {
+                    started.push_back({ c, p, conf, std::move(values) });
                 }
             );
             QObject::connect(
@@ -231,7 +234,57 @@ TEST_CASE("REST: Start program", "[REST]") {
         rec.started[0].configuration ==
         data::findConfigurationForProgram(*program, "Default")->id
     );
+    CHECK(rec.started[0].templateValues.empty());
     CHECK(rec.stopped.empty());
+}
+
+TEST_CASE("REST: Start program with template values", "[REST]") {
+    loadExampleData();
+    RestConnectionHandler handler = RestConnectionHandler(nullptr, AnyPort);
+    Recorder rec = Recorder(handler);
+
+    std::map<std::string, std::string> params = {
+        { "program", "OpenSpace" },
+        { "configuration", "Default" },
+        { "cluster", "Local" }
+    };
+
+    SECTION("Known template") {
+        params["template.profile"] = "missions/mars";
+        const Response res = handler.handleRequest(
+            request(Method::Get, "/program/start", params)
+        );
+        CHECK(res.status == Status::Ok);
+        CHECK(
+            res.body ==
+            "Received command to start OpenSpace (Default) on Local with profile = "
+            "'missions/mars'"
+        );
+        REQUIRE(rec.started.size() == 1);
+        CHECK(
+            rec.started[0].templateValues ==
+            Program::TemplateValues{ { "profile", "missions/mars" } }
+        );
+    }
+
+    SECTION("Unknown template") {
+        params["template.unknown"] = "x";
+        const Response res = handler.handleRequest(
+            request(Method::Get, "/program/start", params)
+        );
+        CHECK(res.status == Status::BadRequest);
+        CHECK(res.body == "Template 'unknown' not found");
+        CHECK(rec.started.empty());
+    }
+
+    SECTION("Without values") {
+        const Response res = handler.handleRequest(
+            request(Method::Get, "/program/start", params)
+        );
+        CHECK(res.status == Status::Ok);
+        REQUIRE(rec.started.size() == 1);
+        CHECK(rec.started[0].templateValues.empty());
+    }
 }
 
 TEST_CASE("REST: Stop program", "[REST]") {
@@ -411,6 +464,18 @@ TEST_CASE("REST: Information endpoints", "[REST]") {
     REQUIRE(p.is_array());
     CHECK(std::ranges::any_of(p, [](const nlohmann::json& e) { return e["name"] == "Calc"; }));
 
+    // Only programs with templates list them
+    for (const nlohmann::json& e : p) {
+        const Program* program = data::findProgram(e["name"].get<std::string>());
+        REQUIRE(program);
+        CHECK(e.contains("templates") == !program->templates.empty());
+        if (e["name"] == "OpenSpace") {
+            REQUIRE(e.contains("templates"));
+            CHECK(e["templates"]["profile"]["default"] == "default");
+            CHECK(e["templates"]["profile"]["options"].is_array());
+        }
+    }
+
     const nlohmann::json clusters =
         nlohmann::json::parse(handler.handleRequest(request(Method::Get, "/cluster")).body);
     REQUIRE(clusters.is_array());
@@ -434,6 +499,26 @@ TEST_CASE("REST: Information endpoints", "[REST]") {
     const nlohmann::json customApi =
         nlohmann::json::parse(custom.handleRequest(request(Method::Get, "/api")).body);
     CHECK(customApi["endpoints"].size() == 6);
+}
+
+TEST_CASE("REST: Template options of the Notepad example", "[REST]") {
+    // The Notepad example offers the files that come with every Windows installation
+    loadExampleData();
+    RestConnectionHandler handler = RestConnectionHandler(nullptr, AnyPort);
+
+    const nlohmann::json programs =
+        nlohmann::json::parse(handler.handleRequest(request(Method::Get, "/program")).body);
+    const auto it = std::ranges::find_if(
+        programs,
+        [](const nlohmann::json& e) { return e["name"] == "Notepad"; }
+    );
+    REQUIRE(it != programs.end());
+    const nlohmann::json& file = (*it)["templates"]["file"];
+    CHECK(file["default"] == "hosts");
+    CHECK(file["displayName"] == "File to open");
+    const std::vector<std::string> options = file["options"];
+    CHECK(std::ranges::find(options, "hosts") != options.end());
+    CHECK(std::ranges::find(options, "services") != options.end());
 }
 
 TEST_CASE("REST: Requests from other computers", "[REST]") {

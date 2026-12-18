@@ -129,3 +129,38 @@ TEST_CASE("(TrayStatusMessage) without executable", "[TrayStatusMessage]") {
     CHECK(msgDeserialize.processes[0].executable.empty());
     CHECK(msgDeserialize.processes[0].commandlineParameters.empty());
 }
+
+TEST_CASE("(TrayStatusMessage) templateValues", "[TrayStatusMessage]") {
+    common::TrayStatusMessage msg;
+    msg.processes.push_back({
+        .processId = 1,
+        .programId = 2,
+        .configurationId = 3,
+        .clusterId = 4,
+        .nodeId = 5,
+        .dataHash = 6,
+        .executable = "app",
+        .commandlineParameters = "--profile mars",
+        .templateValues = { { "profile", "mars" } }
+    });
+    msg.processes.push_back({ 7, 8, 9, 10, 11, 12, "app", "--flag" });
+
+
+    nlohmann::json j1;
+    to_json(j1, msg);
+    CHECK_FALSE(j1["processes"][1].contains("templateValues"));
+
+    common::TrayStatusMessage msgDeserialize;
+    from_json(j1, msgDeserialize);
+    CHECK(msg == msgDeserialize);
+    REQUIRE(msgDeserialize.processes.size() == 2);
+    CHECK(
+        msgDeserialize.processes[0].templateValues ==
+        std::map<std::string, std::string>{ { "profile", "mars" } }
+    );
+    CHECK(msgDeserialize.processes[1].templateValues.empty());
+
+    nlohmann::json j2;
+    to_json(j2, msgDeserialize);
+    CHECK(j1 == j2);
+}

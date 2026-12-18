@@ -117,6 +117,7 @@ add_executable(UnitTest
   test_program.cpp
   test_program_examples.cpp
   test_program_lua.cpp
+  test_programtemplates.cpp
 
   # Messages
   test_erroroccurredmessage.cpp

@@ -56,6 +56,55 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <filesystem>
+#include <format>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <string_view>
+
+namespace {
+    std::string_view trimmed(std::string_view s) {
+        while (!s.empty() && s.front() == ' ') {
+            s.remove_prefix(1);
+        }
+        while (!s.empty() && s.back() == ' ') {
+            s.remove_suffix(1);
+        }
+        return s;
+    }
+
+    // The template values of a favorite are edited as `name=value; name=value`
+    std::string formatTemplateValues(const Program::TemplateValues& values) {
+        std::string res;
+        for (const auto& [name, value] : values) {
+            res += std::format("{}{}={}", res.empty() ? "" : "; ", name, value);
+        }
+        return res;
+    }
+
+    // Returns std::nullopt if the \p text is not of the form `name=value; name=value`
+    std::optional<Program::TemplateValues> parseTemplateValues(std::string_view text) {
+        Program::TemplateValues res;
+        for (auto part : std::views::split(text, ';')) {
+            const std::string_view entry =
+                trimmed(std::string_view(part.begin(), part.end()));
+            if (entry.empty()) {
+                continue;
+            }
+
+            const size_t eq = entry.find('=');
+            if (eq == std::string_view::npos) {
+                return std::nullopt;
+            }
+            const std::string_view name = trimmed(entry.substr(0, eq));
+            if (!isValidTemplateName(name)) {
+                return std::nullopt;
+            }
+            res[std::string(name)] = trimmed(entry.substr(eq + 1));
+        }
+        return res;
+    }
+} // namespace
 
 ProgramDialog::ConfigurationWidget::ConfigurationWidget() {
     QBoxLayout* layout = new QHBoxLayout(this);
@@ -116,9 +165,96 @@ ProgramDialog::NodeWidget::NodeWidget(const std::string& node,
     layout->setStretch(1, 3);
 }
 
+ProgramDialog::TemplateWidget::TemplateWidget() {
+    QGridLayout* layout = new QGridLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(5);
+
+    name = new QLineEdit;
+    name->setPlaceholderText("name");
+    name->setToolTip(
+        "The name of the template, which is written as <name> in the commandline "
+        "parameters. It may only contain letters, digits, and underscores"
+    );
+    layout->addWidget(name, 0, 0);
+
+    displayName = new QLineEdit;
+    displayName->setPlaceholderText("display name (optional)");
+    displayName->setToolTip(
+        "The name that is shown above the list of values in C-Troll. If this is empty, "
+        "the name of the template is shown instead"
+    );
+    layout->addWidget(displayName, 0, 1, 1, 3);
+
+    path = new QLineEdit;
+    path->setPlaceholderText("directory");
+    path->setToolTip(
+        "The directory whose files are offered as the values of this template in C-Troll"
+    );
+    layout->addWidget(path, 1, 0, 1, 3);
+
+    QPushButton* pickPath = new QPushButton;
+    pickPath->setObjectName("gotoFolder");
+    pickPath->setIcon(pickPath->style()->standardIcon(QStyle::SP_DirIcon));
+    pickPath->setFlat(true);
+    pickPath->setContentsMargins(0, 0, 0, 0);
+    pickPath->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Minimum);
+    connect(
+        pickPath, &QPushButton::clicked,
+        [this]() {
+            QString dir = QFileDialog::getExistingDirectory(
+                this,
+                "Pick directory",
+                path->text()
+            );
+            if (!dir.isEmpty()) {
+                path->setText(dir);
+            }
+        }
+    );
+    layout->addWidget(pickPath, 1, 3);
+
+    defaultValue = new QLineEdit;
+    defaultValue->setPlaceholderText("default (optional)");
+    defaultValue->setToolTip(
+        "The value that is selected unless a different one is picked. It has to be in "
+        "the same form as the offered values, which depends on the settings on the right"
+    );
+    layout->addWidget(defaultValue, 2, 0);
+
+    filter = new QLineEdit;
+    filter->setPlaceholderText("filter, for example *.profile (optional)");
+    filter->setToolTip(
+        "Only the files whose name matches this pattern are offered. A * matches any "
+        "number of characters and a ? matches a single character"
+    );
+    layout->addWidget(filter, 2, 1);
+
+    QWidget* options = new QWidget;
+    QBoxLayout* optionsLayout = new QHBoxLayout(options);
+    optionsLayout->setContentsMargins(0, 0, 0, 0);
+    useRelative = new QCheckBox("Relative");
+    useRelative->setChecked(true);
+    useRelative->setToolTip(
+        "If this is enabled, the values are the paths relative to the directory and the "
+        "files in subdirectories are offered as well. Otherwise, the values are the "
+        "absolute paths, which have to be the same on all nodes"
+    );
+    optionsLayout->addWidget(useRelative);
+    useExtension = new QCheckBox("Extension");
+    useExtension->setChecked(true);
+    useExtension->setToolTip("If this is disabled, the file extension is removed");
+    optionsLayout->addWidget(useExtension);
+    layout->addWidget(options, 2, 2, 1, 2);
+
+    layout->setColumnStretch(0, 2);
+    layout->setColumnStretch(1, 3);
+}
+
 ProgramDialog::FavoriteWidget::FavoriteWidget(const std::string& cluster,
                                               const std::string& configuration,
-                                              const std::string& name)
+                                              const std::string& name,
+                                              const std::string& templateValues)
 {
     QBoxLayout* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -145,6 +281,18 @@ ProgramDialog::FavoriteWidget::FavoriteWidget(const std::string& cluster,
     this->name->setPlaceholderText("optional");
     layout->addWidget(this->name);
     layout->setStretch(2, 3);
+
+    this->templateValues = new QLineEdit;
+    this->templateValues->setText(QString::fromStdString(templateValues));
+    this->templateValues->setCursorPosition(0);
+    this->templateValues->setToolTip(
+        "The values of the program's templates with which this favorite starts the "
+        "program, in the form name=value; name=value. Templates that are not listed use "
+        "their default value"
+    );
+    this->templateValues->setPlaceholderText("template values (optional)");
+    layout->addWidget(this->templateValues);
+    layout->setStretch(3, 3);
 }
 
 ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
@@ -302,7 +450,9 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
     QLabel* parametersLabel = new QLabel(
         "The complete arguments for the program are given in the following order: 1. the "
         "global parameters;  2. the configuration-specific parameters;  3. the "
-        "cluster-specific parameters;  4. the node-specific parameters."
+        "cluster-specific parameters;  4. the node-specific parameters. Each of them "
+        "can contain placeholders, such as <name>, for the templates below, which are "
+        "replaced with the value that is selected in C-Troll."
     );
     parametersLabel->setWordWrap(true);
     parametersLabel->setObjectName("information-label");
@@ -402,9 +552,39 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
     editLayout->addWidget(new Spacer, 21, 0, 1, 3);
 
     {
+        // Templates
+
+        editLayout->addWidget(new QLabel("Templates (optional)"), 22, 0);
+
+        QPushButton* newTemplate = new AddButton;
+        connect(
+            newTemplate, &QPushButton::clicked,
+            [this]() {
+                TemplateWidget* t = addTemplate();
+                t->name->setFocus();
+                updateSaveButton();
+            }
+        );
+        editLayout->addWidget(newTemplate, 22, 1, 1, 2, Qt::AlignRight);
+
+        _templates = new DynamicList;
+        _templates->setToolTip(
+            "Placeholders that can be used in the commandline parameters. For each of "
+            "them, C-Troll shows a list of the files in a directory to pick from"
+        );
+        connect(
+            _templates, &DynamicList::updated,
+            this, &ProgramDialog::updateSaveButton
+        );
+        editLayout->addWidget(_templates, 23, 0, 1, 3);
+    }
+
+    editLayout->addWidget(new Spacer, 24, 0, 1, 3);
+
+    {
         // Favorites
 
-        editLayout->addWidget(new QLabel("Favorites (optional)"), 22, 0);
+        editLayout->addWidget(new QLabel("Favorites (optional)"), 25, 0);
 
         QPushButton* newFavorite = new AddButton;
         connect(
@@ -413,13 +593,17 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
                 std::optional<std::pair<std::string, std::string>> f = selectFavorite();
                 if (f.has_value()) {
                     FavoriteWidget* favorite =
-                        new FavoriteWidget(f->first, f->second, "");
+                        new FavoriteWidget(f->first, f->second, "", "");
+                    connect(
+                        favorite->templateValues, &QLineEdit::textChanged,
+                        this, &ProgramDialog::updateSaveButton
+                    );
                     _favorites->addItem(favorite);
                     updateSaveButton();
                 }
             }
         );
-        editLayout->addWidget(newFavorite, 22, 1, 1, 2, Qt::AlignRight);
+        editLayout->addWidget(newFavorite, 25, 1, 1, 2, Qt::AlignRight);
 
         _favorites = new DynamicList;
         _favorites->setToolTip(
@@ -430,14 +614,14 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
             _favorites, &DynamicList::updated,
             this, &ProgramDialog::updateSaveButton
         );
-        editLayout->addWidget(_favorites, 23, 0, 1, 3);
+        editLayout->addWidget(_favorites, 26, 0, 1, 3);
     }
 
-    editLayout->addWidget(new Spacer, 24, 0, 1, 3);
+    editLayout->addWidget(new Spacer, 27, 0, 1, 3);
 
     {
         // Tags
-        editLayout->addWidget(new QLabel("Tags (optional)"), 25, 0);
+        editLayout->addWidget(new QLabel("Tags (optional)"), 28, 0);
 
         QPushButton* t = new AddButton;
         connect(
@@ -449,13 +633,13 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
                 updateSaveButton();
             }
         );
-        editLayout->addWidget(t, 25, 1, 1, 2, Qt::AlignRight);
+        editLayout->addWidget(t, 28, 1, 1, 2, Qt::AlignRight);
 
         _tags = new DynamicList;
         _tags->setToolTip("A list of all tags that this program is associated with");
         connect(_tags, &DynamicList::updated, this, &ProgramDialog::updateSaveButton);
 
-        editLayout->addWidget(_tags, 26, 0, 1, 3);
+        editLayout->addWidget(_tags, 29, 0, 1, 3);
     }
 
     layout->addWidget(edit);
@@ -546,11 +730,32 @@ ProgramDialog::ProgramDialog(QWidget* parent, std::string programPath,
             }
         }
 
+        for (const auto& [name, t] : program.templates) {
+            TemplateWidget* w = addTemplate();
+            w->name->setText(QString::fromStdString(name));
+            w->name->setCursorPosition(0);
+            w->displayName->setText(QString::fromStdString(t.displayName));
+            w->displayName->setCursorPosition(0);
+            w->path->setText(QString::fromStdString(t.path));
+            w->path->setCursorPosition(0);
+            w->defaultValue->setText(QString::fromStdString(t.defaultValue));
+            w->defaultValue->setCursorPosition(0);
+            w->filter->setText(QString::fromStdString(t.filter));
+            w->filter->setCursorPosition(0);
+            w->useRelative->setChecked(t.useRelative);
+            w->useExtension->setChecked(t.useExtension);
+        }
+
         for (const Program::Favorite& favorite : program.favorites) {
             FavoriteWidget* f = new FavoriteWidget(
                 favorite.cluster,
                 favorite.configuration,
-                favorite.name
+                favorite.name,
+                formatTemplateValues(favorite.templateValues)
+            );
+            connect(
+                f->templateValues, &QLineEdit::textChanged,
+                this, &ProgramDialog::updateSaveButton
             );
             _favorites->addItem(f);
 
@@ -641,11 +846,25 @@ void ProgramDialog::save() {
         n.parameters = node->arguments->text().toStdString();
         program.nodes.push_back(n);
     }
+    for (TemplateWidget* t : _templates->items<TemplateWidget>()) {
+        program.templates[t->name->text().toStdString()] = {
+            .path = t->path->text().toStdString(),
+            .displayName = t->displayName->text().toStdString(),
+            .defaultValue = t->defaultValue->text().toStdString(),
+            .useRelative = t->useRelative->isChecked(),
+            .useExtension = t->useExtension->isChecked(),
+            .filter = t->filter->text().toStdString()
+        };
+    }
     for (FavoriteWidget* favorite : _favorites->items<FavoriteWidget>()) {
         Program::Favorite f;
         f.cluster = favorite->cluster->text().toStdString();
         f.configuration = favorite->configuration->text().toStdString();
         f.name = favorite->name->text().toStdString();
+        // The save button is only enabled if the values are valid
+        f.templateValues = parseTemplateValues(
+            favorite->templateValues->text().toStdString()
+        ).value_or(Program::TemplateValues());
         program.favorites.push_back(f);
     }
 
@@ -787,6 +1006,14 @@ std::optional<std::pair<std::string, std::string>> ProgramDialog::selectFavorite
     return std::pair(cluster.toStdString(), configuration.toStdString());
 }
 
+ProgramDialog::TemplateWidget* ProgramDialog::addTemplate() {
+    TemplateWidget* t = new TemplateWidget;
+    connect(t->name, &QLineEdit::textChanged, this, &ProgramDialog::updateSaveButton);
+    connect(t->path, &QLineEdit::textChanged, this, &ProgramDialog::updateSaveButton);
+    _templates->addItem(t);
+    return t;
+}
+
 void ProgramDialog::updateSaveButton() {
     std::vector<ConfigurationWidget*> configurations =
         _configurations->items<ConfigurationWidget>();
@@ -796,8 +1023,34 @@ void ProgramDialog::updateSaveButton() {
         [](ConfigurationWidget* config) { return !config->name->text().isEmpty(); }
     );
 
+    // Each template needs a unique and valid name and a directory
+    std::set<std::string> templateNames;
+    bool templatesValid = true;
+    for (TemplateWidget* t : _templates->items<TemplateWidget>()) {
+        const std::string name = t->name->text().toStdString();
+        const bool isNew = templateNames.insert(name).second;
+        templatesValid &=
+            isNew && isValidTemplateName(name) && !t->path->text().isEmpty();
+    }
+
+    // The favorites can only provide values for the templates that exist
+    const bool favoritesValid = std::ranges::all_of(
+        _favorites->items<FavoriteWidget>(),
+        [&templateNames](FavoriteWidget* f) {
+            const std::optional<Program::TemplateValues> values =
+                parseTemplateValues(f->templateValues->text().toStdString());
+            return values.has_value() && std::ranges::all_of(
+                *values | std::views::keys,
+                [&templateNames](const std::string& n) {
+                    return templateNames.contains(n);
+                }
+            );
+        }
+    );
+
     _saveButton->setEnabled(
         !_name->text().isEmpty() && !_executable->text().isEmpty() &&
-        !_clusters->items<ClusterWidget>().empty() && confHasName
+        !_clusters->items<ClusterWidget>().empty() && confHasName && templatesValid &&
+        favoritesValid
     );
 }

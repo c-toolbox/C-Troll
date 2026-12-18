@@ -47,9 +47,12 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <filesystem>
+#include <format>
 #include <ranges>
 #include <set>
 
@@ -354,6 +357,119 @@ TagInfoWidget::TagInfoWidget(const std::vector<std::string>& tags) {
 //////////////////////////////////////////////////////////////////////////////////////////
 
 
+TemplateComboBox::TemplateComboBox(Program::Template t)
+    : _template(std::move(t))
+{
+    setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    updateOptions();
+}
+
+std::string TemplateComboBox::value() const {
+    return currentText().toStdString();
+}
+
+void TemplateComboBox::showPopup() {
+    updateOptions();
+    QComboBox::showPopup();
+}
+
+void TemplateComboBox::updateOptions() {
+    // Keep the current selection if it still exists, otherwise fall back to the default
+    const std::string previous = count() > 0 ? value() : _template.defaultValue;
+
+    const std::vector<std::string> options = templateOptions(_template);
+    const bool hasDefault = std::ranges::binary_search(options, _template.defaultValue);
+
+    // Changing the items would otherwise emit a signal for each intermediate selection
+    QSignalBlocker blocker(this);
+    clear();
+
+    // The default value is used if nothing else is selected, so it has to be selectable
+    // even if it is not one of the files. It is shown in italics to point that out
+    if (!_template.defaultValue.empty() && !hasDefault) {
+        addItem(QString::fromStdString(_template.defaultValue));
+        QFont f = font();
+        f.setItalic(true);
+        setItemData(0, f, Qt::FontRole);
+        setItemData(
+            0,
+            QString::fromStdString(std::format(
+                "The default value '{}' is not one of the files in '{}'",
+                _template.defaultValue, _template.path
+            )),
+            Qt::ToolTipRole
+        );
+    }
+    for (const std::string& option : options) {
+        addItem(QString::fromStdString(option));
+    }
+
+    int idx = findText(QString::fromStdString(previous));
+    if (idx == -1) {
+        idx = findText(QString::fromStdString(_template.defaultValue));
+    }
+    if (idx == -1 && count() > 0) {
+        idx = 0;
+    }
+    setCurrentIndex(idx);
+
+    std::error_code ec;
+    const std::u8string path(_template.path.begin(), _template.path.end());
+    if (std::filesystem::is_directory(std::filesystem::path(path), ec)) {
+        setEnabled(true);
+        setToolTip(QString::fromStdString(
+            std::format("The files in '{}'", _template.path)
+        ));
+    }
+    else {
+        // Without the directory, the default value is the only choice
+        setEnabled(false);
+        setToolTip(QString::fromStdString(std::format(
+            "Unable to find the directory '{}' on this computer", _template.path
+        )));
+    }
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
+TemplatesWidget::TemplatesWidget(
+                               const std::map<std::string, Program::Template>& templates)
+{
+    QBoxLayout* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+
+    for (const auto& [name, t] : templates) {
+        QLabel* label = new QLabel(QString::fromStdString(
+            t.displayName.empty() ? name : t.displayName
+        ));
+        label->setToolTip(QString::fromStdString(
+            std::format("Replaces the placeholder <{}> in the parameters", name)
+        ));
+        layout->addWidget(label);
+        TemplateComboBox* box = new TemplateComboBox(t);
+        layout->addWidget(box);
+        _boxes[name] = box;
+    }
+
+    // Only take as much width as the values need, so that the clusters get the rest
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+}
+
+Program::TemplateValues TemplatesWidget::values() const {
+    Program::TemplateValues res;
+    for (const auto& [name, box] : _boxes) {
+        res[name] = box->value();
+    }
+    return res;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+
+
 ProgramWidget::ProgramWidget(const Program& program)
     : QGroupBox(QString::fromStdString(program.name))
 {
@@ -367,6 +483,15 @@ ProgramWidget::ProgramWidget(const Program& program)
 
     layout->addWidget(new TagInfoWidget(program.tags));
 
+    // The values are picked before starting the program, so they are placed in front of
+    // the clusters
+    if (!program.templates.empty()) {
+        _templates = new TemplatesWidget(program.templates);
+        // Aligning the widget keeps it at the top and at its natural height instead of
+        // stretching it to the height of the clusters
+        layout->addWidget(_templates, 0, Qt::AlignTop);
+    }
+
     std::vector<const Cluster*> clusters = data::findClustersForProgram(program);
     for (const Cluster* cluster : clusters) {
         assert(cluster);
@@ -375,7 +500,11 @@ ProgramWidget::ProgramWidget(const Program& program)
         connect(
             w, &ClusterWidget::startProgram,
             [this, clusterId = cluster->id](Program::Configuration::ID configurationId) {
-                emit startProgram(clusterId, configurationId);
+                emit startProgram(
+                    clusterId,
+                    configurationId,
+                    _templates ? _templates->values() : Program::TemplateValues()
+                );
             }
         );
 
@@ -906,9 +1035,12 @@ QWidget* ProgramsWidget::createPrograms() {
         connect(
             w, &ProgramWidget::startProgram,
             [this, programId = p->id](Cluster::ID clusterId,
-                                      Program::Configuration::ID configurationId)
+                                      Program::Configuration::ID configurationId,
+                                      Program::TemplateValues values)
             {
-                emit startProgram(clusterId, programId, configurationId);
+                emit startProgram(
+                    clusterId, programId, configurationId, std::move(values)
+                );
             }
         );
         connect(

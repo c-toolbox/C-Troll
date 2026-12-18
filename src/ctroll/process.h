@@ -48,12 +48,14 @@ struct Process {
     using ID = TypedId<struct ProcessIdTag>;
 
     Process(Program::ID programId, Program::Configuration::ID configurationId,
-        Cluster::ID clusterId, Node::ID NodeId);
+        Cluster::ID clusterId, Node::ID NodeId,
+        Program::TemplateValues templateValues = {});
 
     // Explicitely setting the ID;  only use this constructor if you are absolutely sure
     // what you are doing as the process id is used as a unique identifier
     Process(ID id, Program::ID programId, Program::Configuration::ID configurationId,
-        Cluster::ID clusterId, Node::ID NodeId);
+        Cluster::ID clusterId, Node::ID NodeId,
+        Program::TemplateValues templateValues = {});
 
     /// A custom program is started from an executable that the user entered rather than
     /// from a Program, so it doesn't belong to a Program, configuration, or Cluster
@@ -75,6 +77,10 @@ struct Process {
 
     /// Only set for custom programs
     const std::optional<CustomProgram> customProgram;
+
+    /// The values that were chosen for the Program's templates, keyed by the name of the
+    /// template. Templates that are not listed here use their default value
+    const Program::TemplateValues templateValues;
 
     static void setNextIdIfHigher(int id);
 
