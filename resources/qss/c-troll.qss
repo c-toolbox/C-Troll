@@ -92,6 +92,54 @@ ctroll--programs--ProgramsWidget  QLineEdit, QComboBox {
   border: 1px outset #acacac;
 }
 
+/* Without a style for the drop-down button, the native button is drawn on top of the
+   border on the right side of the combobox */
+ctroll--programs--ProgramsWidget  QComboBox::drop-down {
+  subcontrol-origin: padding;
+  subcontrol-position: top right;
+  width: 1.25em;
+  border-left: 1px solid #acacac;
+  background: #666666;
+}
+
+ctroll--programs--ProgramsWidget  QComboBox::drop-down:hover {
+  background: #737373;
+}
+
+ctroll--programs--ProgramsWidget  QComboBox::down-arrow {
+  image: url(:/images/arrow_down.png);
+  width: 0.6em;
+  height: 0.6em;
+}
+
+/* The list that opens when clicking on a combobox */
+ctroll--programs--ProgramsWidget  QComboBox  QAbstractItemView {
+  background-color: #303030;
+  border: 1px solid #acacac;
+  outline: 0px;
+  padding: 2px;
+}
+
+ctroll--programs--ProgramsWidget  QComboBox  QAbstractItemView::item {
+  min-height: 1.5em;
+  padding-left: 1.25em;
+  padding-right: 0.5em;
+}
+
+ctroll--programs--ProgramsWidget  QComboBox  QAbstractItemView::item:hover,
+ctroll--programs--ProgramsWidget  QComboBox  QAbstractItemView::item:selected {
+  background-color: #505055;
+  color: #efefef;
+}
+
+/* The section headers (for example "Clusters" and "Nodes") can't be selected, so they
+   are pulled to the left of the selectable entries that are listed below them */
+ctroll--programs--ProgramsWidget  QComboBox  QAbstractItemView::item:disabled {
+  padding-left: 0.4em;
+  color: #acacac;
+  background-color: transparent;
+}
+
 ctroll--programs--ProgramsWidget  ctroll--programs--CustomProgramWidget  QWidget {
   font-size: 10pt;
 }

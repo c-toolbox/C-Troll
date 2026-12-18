@@ -48,6 +48,7 @@
 #include <QMenu>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -344,8 +345,13 @@ TagInfoWidget::TagInfoWidget(const std::vector<std::string>& tags) {
         QWidget* w = new QWidget;
 
         Color color = data::colorForTag(tag);
+        // The stylesheet also applies to the tooltip, so pick a text color that is
+        // readable on top of the tag color based on its perceived brightness
+        const double brightness = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b;
+        const std::string_view textColor = brightness > 140.0 ? "#000000" : "#efefef";
         w->setStyleSheet(QString::fromStdString(std::format(
-            "background: #{0:02x}{1:02x}{2:02x}", color.r, color.g, color.b
+            "background: #{0:02x}{1:02x}{2:02x}; color: {3}",
+            color.r, color.g, color.b, textColor
         )));
 
         w->setToolTip(QString::fromStdString(tag));
@@ -802,10 +808,24 @@ CustomProgramWidget::CustomProgramWidget(QWidget* parent)
     layout->addStretch(0);
 
     QComboBox* targetList = new QComboBox;
+    targetList->setPlaceholderText("Select target");
+
+    // The section headers are shown in bold and can't be selected. Removing all flags
+    // also makes the keyboard and mouse wheel navigation skip over them
+    auto addHeader = [targetList](const QString& text) {
+        targetList->addItem(text, TagSeparator);
+        QStandardItemModel* model = qobject_cast<QStandardItemModel*>(targetList->model());
+        assert(model);
+        QStandardItem* item = model->item(targetList->count() - 1);
+        item->setFlags(Qt::NoItemFlags);
+        QFont font = item->font();
+        font.setBold(true);
+        item->setFont(font);
+    };
+
     std::vector<const Cluster*> clusters = data::clusters();
     if (!clusters.empty()) {
-        targetList->addItem("Clusters", TagSeparator);
-        targetList->addItem("------------", TagSeparator);
+        addHeader("Clusters");
         for (const Cluster* c : clusters) {
             targetList->addItem(QString::fromStdString(c->name), TagCluster);
         }
@@ -814,11 +834,9 @@ CustomProgramWidget::CustomProgramWidget(QWidget* parent)
     std::vector<const Node*> nodes = data::nodes();
     if (!nodes.empty()) {
         if (!clusters.empty()) {
-            targetList->addItem("", TagSeparator);
-            targetList->addItem("", TagSeparator);
+            targetList->insertSeparator(targetList->count());
         }
-        targetList->addItem("Nodes", TagSeparator);
-        targetList->addItem("------------", TagSeparator);
+        addHeader("Nodes");
         for (const Node* n : nodes) {
             targetList->addItem(QString::fromStdString(n->name), TagNode);
         }
