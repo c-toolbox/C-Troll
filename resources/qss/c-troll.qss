@@ -158,6 +158,9 @@ ctroll--programs--ProgramWidget {
   border: 1px solid #4a4a4a;
   border-radius: 0px;
   padding-top: 1.1em;
+  /* 2pt larger than the default font. Qt style sheets don't pass the font on to the
+     child widgets, so this only changes the title */
+  font-size: 11pt;
 }
 
 ctroll--programs--ProgramWidget::title {

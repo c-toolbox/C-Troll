@@ -799,6 +799,8 @@ CustomProgramWidget::CustomProgramWidget(QWidget* parent)
     QBoxLayout* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    layout->addStretch(0);
+
     QComboBox* targetList = new QComboBox;
     std::vector<const Cluster*> clusters = data::clusters();
     if (!clusters.empty()) {
@@ -836,8 +838,6 @@ CustomProgramWidget::CustomProgramWidget(QWidget* parent)
     parameters->setPlaceholderText("Parameters (optional)");
     layout->addWidget(parameters);
 
-    layout->addStretch(0);
-
     QPushButton* run = new QPushButton("Run");
     run->setObjectName("run");
     run->setEnabled(false); // since the "Clusters" target will be selected by default
@@ -869,18 +869,6 @@ CustomProgramWidget::CustomProgramWidget(QWidget* parent)
         }
     );
     layout->addWidget(run);
-
-    QPushButton* clear = new QPushButton("Clear");
-    connect(
-        clear, &QPushButton::clicked,
-        [targetList, executable, workingDirectory, parameters]() {
-            targetList->setCurrentIndex(-1);
-            executable->setText("");
-            workingDirectory->setText("");
-            parameters->setText("");
-        }
-    );
-    layout->addWidget(clear);
 
     auto updateRunButton = [targetList, executable, run]() {
         const int targetTag = targetList->currentData().toInt();
